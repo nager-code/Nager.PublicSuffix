@@ -2,8 +2,8 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nager.PublicSuffix.Exceptions;
+using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
-using Nager.PublicSuffix.RuleParsers;
 using System;
 using System.Net.Http;
 using System.Threading;
@@ -79,32 +79,27 @@ namespace Nager.PublicSuffix.RuleProviders
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            string? ruleData;
-
             this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
 
             try
             {
-                ruleData = await this.LoadFromUrlAsync(this._dataFileUrl, cancellationToken).ConfigureAwait(false);
+                //Parse the rules while the response is received, the response is not buffered
+                using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
+                }
+
+                using var reader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
+
+                return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not FormatException)
             {
                 this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
                 return false;
             }
-
-            if (string.IsNullOrEmpty(ruleData))
-            {
-                return false;
-            }
-
-            var ruleParser = new TldRuleParser(this._tldRuleDivisionFilter);
-            var rules = ruleParser.ParseRules(ruleData);
-
-            base.CreateDomainDataStructure(rules);
-
-            return true;
         }
 
         /// <summary>

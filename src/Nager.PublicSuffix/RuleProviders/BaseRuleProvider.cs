@@ -1,8 +1,10 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleParsers;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,6 +35,33 @@ namespace Nager.PublicSuffix.RuleProviders
             domainDataStructure.AddRules(rules);
 
             this._domainDataStructure = domainDataStructure;
+        }
+
+        /// <summary>
+        /// Create a DomainDataStructure, the rules are read in small chunks and added on the fly.
+        /// Neither the whole data nor a list of all rules is kept in memory.
+        /// </summary>
+        /// <param name="reader">The reader providing the public suffix list data</param>
+        /// <param name="tldRuleDivisionFilter"></param>
+        /// <param name="cancellationToken"></param>
+        /// <returns><c>false</c> if the data does not contain a rule, the current DomainDataStructure is kept in this case</returns>
+        protected async Task<bool> CreateDomainDataStructureAsync(
+            TextReader reader,
+            TldRuleDivisionFilter tldRuleDivisionFilter,
+            CancellationToken cancellationToken)
+        {
+            var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
+
+            var ruleParser = new TldRuleParser(tldRuleDivisionFilter);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, domainDataStructure.AddRule, cancellationToken).ConfigureAwait(false);
+            if (ruleCount == 0)
+            {
+                return false;
+            }
+
+            this._domainDataStructure = domainDataStructure;
+
+            return true;
         }
 
         /// <inheritdoc/>

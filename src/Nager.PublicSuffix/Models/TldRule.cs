@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 
 namespace Nager.PublicSuffix.Models
 {
@@ -42,37 +41,66 @@ namespace Nager.PublicSuffix.Models
 
             this.Division = division;
 
-            var parts = ruleData.Split('.').Select(x => x.Trim()).ToList();
-            foreach (var part in parts)
+            var labelCount = 0;
+            var labelStart = 0;
+            for (var i = 0; i <= ruleData.Length; i++)
             {
-                if (string.IsNullOrEmpty(part))
+                if (i < ruleData.Length && ruleData[i] != '.')
                 {
-                    throw new FormatException("Rule contains empty part");
+                    continue;
                 }
 
-                if (part.Contains('*') && part != "*")
-                {
-                    throw new FormatException("Wildcard syntax not correct");
-                }
+                ValidateLabel(ruleData, labelStart, i);
+
+                labelCount++;
+                labelStart = i + 1;
             }
 
-            if (ruleData.StartsWith("!", StringComparison.InvariantCultureIgnoreCase))
+            if (ruleData[0] == '!')
             {
                 this.Type = TldRuleType.WildcardException;
                 this.Name = ruleData.Substring(1).ToLower();
-                this.LabelCount = parts.Count - 1; //Left-most label is removed for Wildcard Exceptions
+                this.LabelCount = labelCount - 1; //Left-most label is removed for Wildcard Exceptions
             }
-            else if (ruleData.Contains('*'))
+            else if (ruleData.IndexOf('*') >= 0)
             {
                 this.Type = TldRuleType.Wildcard;
                 this.Name = ruleData.ToLower();
-                this.LabelCount = parts.Count;
+                this.LabelCount = labelCount;
             }
             else
             {
                 this.Type = TldRuleType.Normal;
                 this.Name = ruleData.ToLower();
-                this.LabelCount = parts.Count;
+                this.LabelCount = labelCount;
+            }
+        }
+
+        /// <summary>
+        /// Validates the label between <paramref name="start"/> (inclusive) and <paramref name="end"/> (exclusive)
+        /// without allocating a string for it
+        /// </summary>
+        private static void ValidateLabel(string ruleData, int start, int end)
+        {
+            while (start < end && char.IsWhiteSpace(ruleData[start]))
+            {
+                start++;
+            }
+
+            while (end > start && char.IsWhiteSpace(ruleData[end - 1]))
+            {
+                end--;
+            }
+
+            var length = end - start;
+            if (length == 0)
+            {
+                throw new FormatException("Rule contains empty part");
+            }
+
+            if (length > 1 && ruleData.IndexOf('*', start, length) >= 0)
+            {
+                throw new FormatException("Wildcard syntax not correct");
             }
         }
 

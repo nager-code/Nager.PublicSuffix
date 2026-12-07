@@ -3,10 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nager.PublicSuffix.Exceptions;
+using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
-using Nager.PublicSuffix.RuleParsers;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -85,6 +86,11 @@ namespace Nager.PublicSuffix.RuleProviders
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
+            if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
+            {
+                return await this.BuildStreamingAsync(streamingCacheProvider, ignoreCache, cancellationToken).ConfigureAwait(false);
+            }
+
             string? ruleData;
             if (this._cacheProvider.IsCacheValid() && ignoreCache == false)
             {
@@ -113,12 +119,54 @@ namespace Nager.PublicSuffix.RuleProviders
                 return false;
             }
 
-            var ruleParser = new TldRuleParser(this._tldRuleDivisionFilter);
-            var rules = ruleParser.ParseRules(ruleData!);
+            using var reader = new StringReader(ruleData!);
 
-            base.CreateDomainDataStructure(rules);
+            return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
+        }
 
-            return true;
+        /// <summary>
+        /// The download is written directly into the cache and the rules are parsed directly from the cache,
+        /// the public suffix list is never completely in memory
+        /// </summary>
+        private async Task<bool> BuildStreamingAsync(
+            IStreamingCacheProvider cacheProvider,
+            bool ignoreCache,
+            CancellationToken cancellationToken)
+        {
+            if (cacheProvider.IsCacheValid() && ignoreCache == false)
+            {
+                this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
+            }
+            else
+            {
+                this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+
+                try
+                {
+                    using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
+                    }
+
+                    using var responseReader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
+                    await cacheProvider.SetAsync(responseReader, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+
+                    return false;
+                }
+            }
+
+            using var cacheReader = await cacheProvider.GetReaderAsync().ConfigureAwait(false);
+            if (cacheReader == null)
+            {
+                return false;
+            }
+
+            return await base.CreateDomainDataStructureAsync(cacheReader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>

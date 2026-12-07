@@ -1,6 +1,5 @@
 ﻿using Nager.PublicSuffix.Models;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Nager.PublicSuffix.Extensions
 {
@@ -33,30 +32,24 @@ namespace Nager.PublicSuffix.Extensions
             this DomainDataStructure structure,
             TldRule tldRule)
         {
-            var parts = tldRule.Name.Split('.').Reverse().ToList();
-            for (var i = 0; i < parts.Count; i++)
+            //Walk the labels from right to left without splitting the name
+            var name = tldRule.Name;
+            var end = name.Length;
+
+            while (true)
             {
-                var domainPart = parts[i];
-                if (parts.Count - 1 > i)
-                {
-                    //Check if domain exists
-                    if (!structure.Nested.ContainsKey(domainPart))
-                    {
-                        structure.Nested.Add(domainPart, new DomainDataStructure(domainPart));
-                    }
+                var separatorIndex = end > 0 ? name.LastIndexOf('.', end - 1) : -1;
+                var labelStart = separatorIndex + 1;
 
-                    structure = structure.Nested[domainPart];
-                    continue;
+                structure = structure.GetOrAddNested(name, labelStart, end - labelStart);
+
+                if (separatorIndex < 0)
+                {
+                    structure.TldRule = tldRule;
+                    return;
                 }
 
-                //Check if domain exists
-                if (structure.Nested.ContainsKey(domainPart))
-                {
-                    structure.Nested[domainPart].TldRule = tldRule;
-                    continue;
-                }
-
-                structure.Nested.Add(domainPart, new DomainDataStructure(domainPart, tldRule));
+                end = separatorIndex;
             }
         }
 
@@ -67,7 +60,7 @@ namespace Nager.PublicSuffix.Extensions
         /// <returns></returns>
         public static IEnumerable<TldRule> GetRules(this DomainDataStructure structure)
         {
-            foreach (var dataStructure in structure.Nested.Values)
+            foreach (var dataStructure in structure.NestedValues)
             {
                 if (dataStructure.TldRule != null)
                 {

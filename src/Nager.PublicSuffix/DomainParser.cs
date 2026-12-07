@@ -233,14 +233,14 @@ namespace Nager.PublicSuffix
                 return;
             }
 
-            if (domainDataStructure.Nested.TryGetValue(part, out DomainDataStructure? nestedDomainDataStructure))
+            if (domainDataStructure.TryGetNested(part!, out DomainDataStructure? nestedDomainDataStructure))
             {
-                this.FindMatches(parts.Skip(1), nestedDomainDataStructure, matches);
+                this.FindMatches(parts.Skip(1), nestedDomainDataStructure!, matches);
             }
 
-            if (domainDataStructure.Nested.TryGetValue("*", out nestedDomainDataStructure))
+            if (domainDataStructure.TryGetNested("*", out nestedDomainDataStructure))
             {
-                this.FindMatches(parts.Skip(1), nestedDomainDataStructure, matches);
+                this.FindMatches(parts.Skip(1), nestedDomainDataStructure!, matches);
             }
         }
     }

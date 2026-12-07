@@ -1,7 +1,5 @@
 ﻿using Microsoft.Extensions.Configuration;
-using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
-using Nager.PublicSuffix.RuleParsers;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,28 +34,21 @@ namespace Nager.PublicSuffix.RuleProviders
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            var ruleData = await this.LoadFromFile().ConfigureAwait(false);
-
-            var ruleParser = new TldRuleParser(this._tldRuleDivisionFilter);
-            var rules = ruleParser.ParseRules(ruleData);
-
-            var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
-            domainDataStructure.AddRules(rules);
-
-            base.CreateDomainDataStructure(rules);
-
-            return true;
-        }
-
-        private async Task<string> LoadFromFile()
-        {
             if (!File.Exists(this._filePath))
             {
                 throw new FileNotFoundException($"Rule file does not exist {this._filePath}");
             }
 
-            using var reader = File.OpenText(this._filePath);
-            return await reader.ReadToEndAsync().ConfigureAwait(false);
+            using var fileStream = new FileStream(this._filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var reader = new StreamReader(fileStream);
+
+            if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
+            {
+                //A file without a rule is valid
+                base.CreateDomainDataStructure([]);
+            }
+
+            return true;
         }
     }
 }

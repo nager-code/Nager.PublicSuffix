@@ -1,6 +1,10 @@
 ﻿using Nager.PublicSuffix.Models;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.RuleParsers
 {
@@ -9,7 +13,8 @@ namespace Nager.PublicSuffix.RuleParsers
     /// </summary>
     public class TldRuleParser
     {
-        private readonly char[] _newlineSeparators = ['\n', '\r'];
+        private const int BufferSize = 4096;
+
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;
 
         /// <summary>
@@ -24,73 +29,198 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <summary>
         /// ParseRules
         /// </summary>
+        /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="data"></param>
         /// <returns></returns>
         public IEnumerable<TldRule> ParseRules(string data)
         {
-            var lines = data.Split(this._newlineSeparators);
-            return this.ParseRules(lines);
+            var activeDivision = TldRuleDivision.Unknown;
+            var lineStart = 0;
+
+            while (lineStart < data.Length)
+            {
+                var lineLength = data.AsSpan(lineStart).IndexOfAny('\n', '\r');
+                if (lineLength < 0)
+                {
+                    lineLength = data.Length - lineStart;
+                }
+
+                var tldRule = this.ParseLine(data.AsSpan(lineStart, lineLength), ref activeDivision);
+                if (tldRule != null)
+                {
+                    yield return tldRule;
+                }
+
+                lineStart += lineLength + 1;
+            }
         }
 
         /// <summary>
         /// ParseRules
         /// </summary>
+        /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="lines"></param>
         /// <returns></returns>
         public IEnumerable<TldRule> ParseRules(IEnumerable<string> lines)
         {
-            var items = new List<TldRule>();
             var activeDivision = TldRuleDivision.Unknown;
 
             foreach (var line in lines)
             {
-                //Ignore empty lines
-                if (string.IsNullOrEmpty(line))
+                var tldRule = this.ParseLine(line.AsSpan(), ref activeDivision);
+                if (tldRule != null)
                 {
-                    continue;
+                    yield return tldRule;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Parse the rules of a reader in small chunks, without loading the whole data into memory
+        /// </summary>
+        /// <param name="reader">The reader providing the public suffix list data</param>
+        /// <param name="ruleHandler">Is called for every parsed rule</param>
+        /// <param name="cancellationToken"></param>
+        /// <returns>The number of parsed rules</returns>
+        public async Task<int> ParseRulesAsync(
+            TextReader reader,
+            Action<TldRule> ruleHandler,
+            CancellationToken cancellationToken = default)
+        {
+            var activeDivision = TldRuleDivision.Unknown;
+            var ruleCount = 0;
+
+            var buffer = ArrayPool<char>.Shared.Rent(BufferSize);
+            var bufferedLength = 0;
+
+            try
+            {
+                while (true)
+                {
+                    if (bufferedLength == buffer.Length)
+                    {
+                        //The current line does not fit into the buffer
+                        var largerBuffer = ArrayPool<char>.Shared.Rent(buffer.Length * 2);
+                        Array.Copy(buffer, largerBuffer, bufferedLength);
+                        ArrayPool<char>.Shared.Return(buffer);
+                        buffer = largerBuffer;
+                    }
+
+#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
+                    var charsRead = await reader.ReadAsync(buffer.AsMemory(bufferedLength), cancellationToken).ConfigureAwait(false);
+#else
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var charsRead = await reader.ReadAsync(buffer, bufferedLength, buffer.Length - bufferedLength).ConfigureAwait(false);
+#endif
+                    if (charsRead == 0)
+                    {
+                        break;
+                    }
+
+                    bufferedLength += charsRead;
+
+                    //Parse all complete lines and keep the begin of an incomplete line for the next read
+                    var consumedLength = this.ParseCompleteLines(buffer.AsSpan(0, bufferedLength), ruleHandler, ref activeDivision, ref ruleCount);
+                    bufferedLength -= consumedLength;
+                    if (consumedLength > 0 && bufferedLength > 0)
+                    {
+                        Array.Copy(buffer, consumedLength, buffer, 0, bufferedLength);
+                    }
                 }
 
-                //Ignore comments (and set Division)
-                if (line.StartsWith("//", StringComparison.OrdinalIgnoreCase))
+                //The last line does not have to end with a newline
+                var lastTldRule = this.ParseLine(buffer.AsSpan(0, bufferedLength), ref activeDivision);
+                if (lastTldRule != null)
                 {
-                    //Detect Division
-                    if (line.StartsWith("// ===BEGIN ICANN DOMAINS===", StringComparison.OrdinalIgnoreCase))
-                    {
-                        activeDivision = TldRuleDivision.ICANN;
-                    }
-                    else if (line.StartsWith("// ===END ICANN DOMAINS===", StringComparison.OrdinalIgnoreCase))
-                    {
-                        activeDivision = TldRuleDivision.Unknown;
-                    }
-                    else if (line.StartsWith("// ===BEGIN PRIVATE DOMAINS===", StringComparison.OrdinalIgnoreCase))
-                    {
-                        activeDivision = TldRuleDivision.Private;
-                    }
-                    else if (line.StartsWith("// ===END PRIVATE DOMAINS===", StringComparison.OrdinalIgnoreCase))
-                    {
-                        activeDivision = TldRuleDivision.Unknown;
-                    }
-
-                    continue;
+                    ruleHandler(lastTldRule);
+                    ruleCount++;
                 }
-
-                if (activeDivision == TldRuleDivision.Private &&
-                    this._tldRuleDivisionFilter == TldRuleDivisionFilter.ICANNOnly)
-                {
-                    continue;
-                }
-
-                if (activeDivision == TldRuleDivision.ICANN &&
-                    this._tldRuleDivisionFilter == TldRuleDivisionFilter.PrivateOnly)
-                {
-                    continue;
-                }
-
-                var tldRule = new TldRule(line.Trim(), activeDivision);
-                items.Add(tldRule);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer);
             }
 
-            return items;
+            return ruleCount;
+        }
+
+        private int ParseCompleteLines(
+            ReadOnlySpan<char> data,
+            Action<TldRule> ruleHandler,
+            ref TldRuleDivision activeDivision,
+            ref int ruleCount)
+        {
+            var consumedLength = 0;
+
+            while (true)
+            {
+                var lineLength = data.Slice(consumedLength).IndexOfAny('\n', '\r');
+                if (lineLength < 0)
+                {
+                    return consumedLength;
+                }
+
+                var tldRule = this.ParseLine(data.Slice(consumedLength, lineLength), ref activeDivision);
+                if (tldRule != null)
+                {
+                    ruleHandler(tldRule);
+                    ruleCount++;
+                }
+
+                consumedLength += lineLength + 1;
+            }
+        }
+
+        private TldRule? ParseLine(
+            ReadOnlySpan<char> line,
+            ref TldRuleDivision activeDivision)
+        {
+            line = line.Trim();
+
+            //Ignore empty lines
+            if (line.IsEmpty)
+            {
+                return null;
+            }
+
+            //Ignore comments (and set Division)
+            if (line.StartsWith("//".AsSpan(), StringComparison.Ordinal))
+            {
+                //Detect Division
+                if (line.StartsWith("// ===BEGIN ICANN DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    activeDivision = TldRuleDivision.ICANN;
+                }
+                else if (line.StartsWith("// ===END ICANN DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    activeDivision = TldRuleDivision.Unknown;
+                }
+                else if (line.StartsWith("// ===BEGIN PRIVATE DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    activeDivision = TldRuleDivision.Private;
+                }
+                else if (line.StartsWith("// ===END PRIVATE DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                {
+                    activeDivision = TldRuleDivision.Unknown;
+                }
+
+                return null;
+            }
+
+            if (activeDivision == TldRuleDivision.Private &&
+                this._tldRuleDivisionFilter == TldRuleDivisionFilter.ICANNOnly)
+            {
+                return null;
+            }
+
+            if (activeDivision == TldRuleDivision.ICANN &&
+                this._tldRuleDivisionFilter == TldRuleDivisionFilter.PrivateOnly)
+            {
+                return null;
+            }
+
+            //Only a line with a rule requires a string
+            return new TldRule(line.ToString(), activeDivision);
         }
     }
 }
