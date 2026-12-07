@@ -1,0 +1,107 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nager.PublicSuffix.RuleProviders.CacheProviders;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+namespace Nager.PublicSuffix.UnitTest.RuleProviders
+{
+    [TestClass]
+    public class LocalFileSystemCacheProviderTest
+    {
+        private const string CacheFileName = "publicsuffixcache.dat";
+
+        private string _cachePath;
+
+        [TestInitialize]
+        public void Initialize()
+        {
+            //Every test uses its own directory, the default cache file in the temp directory stays untouched
+            this._cachePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(this._cachePath);
+        }
+
+        [TestCleanup]
+        public void Cleanup()
+        {
+            Directory.Delete(this._cachePath, recursive: true);
+        }
+
+        private void SetAgeOfCacheFile(TimeSpan age, string cacheFileName = CacheFileName)
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(this._cachePath, cacheFileName), DateTime.UtcNow.Subtract(age));
+        }
+
+        [TestMethod]
+        public async Task NoCacheFile_CacheIsNotValid()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsNull(await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_WritesCacheFile()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            Assert.IsTrue(File.Exists(Path.Combine(this._cachePath, CacheFileName)));
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_ExistingCacheFile_IsOverwritten()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            await cacheProvider.SetAsync("first content that is longer than the second content");
+            await cacheProvider.SetAsync("second content");
+
+            Assert.AreEqual("second content", await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task CustomCacheFileName_IsUsed()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider("custom.dat", this._cachePath);
+
+            await cacheProvider.SetAsync("com");
+
+            Assert.IsTrue(File.Exists(Path.Combine(this._cachePath, "custom.dat")));
+            Assert.IsFalse(File.Exists(Path.Combine(this._cachePath, CacheFileName)));
+        }
+
+        [TestMethod]
+        public async Task DefaultTimeToLive_IsOneDay()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com");
+
+            this.SetAgeOfCacheFile(TimeSpan.FromHours(23));
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.AreEqual("com", await cacheProvider.GetAsync());
+
+            this.SetAgeOfCacheFile(TimeSpan.FromHours(25));
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsNull(await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task CustomTimeToLive_IsUsed()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath, cacheTimeToLive: TimeSpan.FromHours(1));
+            await cacheProvider.SetAsync("com");
+
+            this.SetAgeOfCacheFile(TimeSpan.FromMinutes(30));
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+
+            this.SetAgeOfCacheFile(TimeSpan.FromMinutes(90));
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsNull(await cacheProvider.GetAsync());
+        }
+    }
+}

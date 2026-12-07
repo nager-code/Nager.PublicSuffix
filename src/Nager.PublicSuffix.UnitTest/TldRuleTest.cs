@@ -8,93 +8,96 @@ namespace Nager.PublicSuffix.UnitTest
     public class TldRuleTest
     {
         [TestMethod]
-        public void InvalidRuleTest1()
+        [DataRow(null)]
+        [DataRow("")]
+        public void Constructor_EmptyRuleData_ThrowsArgumentException(string ruleData)
         {
-            var ex = Assert.ThrowsExactly<ArgumentException>(() => new TldRule(""));
-            Assert.AreEqual("RuleData is empty", ex.Message);
+            var exception = Assert.ThrowsExactly<ArgumentException>(() => new TldRule(ruleData));
+
+            Assert.AreEqual("RuleData is empty", exception.Message);
         }
 
         [TestMethod]
-        public void InvalidRuleTest2()
+        [DataRow("*com", "Wildcard syntax not correct")]
+        [DataRow("*bar.foo", "Wildcard syntax not correct")]
+        [DataRow("foo.b*r", "Wildcard syntax not correct")]
+        [DataRow("**.foo", "Wildcard syntax not correct")]
+        [DataRow(".com", "Rule contains empty part")]
+        [DataRow("com.", "Rule contains empty part")]
+        [DataRow("www..com", "Rule contains empty part")]
+        public void Constructor_InvalidRuleData_ThrowsFormatException(string ruleData, string expectedMessage)
         {
-            var ex = Assert.ThrowsExactly<ArgumentException>(() => new TldRule(null));
-            Assert.AreEqual("RuleData is empty", ex.Message);
+            var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));
+
+            Assert.AreEqual(expectedMessage, exception.Message);
         }
 
         [TestMethod]
-        public void InvalidRuleTest3()
+        [DataRow("com", "com", TldRuleType.Normal, 1)]
+        [DataRow("co.uk", "co.uk", TldRuleType.Normal, 2)]
+        [DataRow("COM", "com", TldRuleType.Normal, 1)]
+        [DataRow("公司.cn", "公司.cn", TldRuleType.Normal, 2)]
+        [DataRow("*.com", "*.com", TldRuleType.Wildcard, 2)]
+        [DataRow("*.*.foo", "*.*.foo", TldRuleType.Wildcard, 3)]
+        [DataRow("a.b.web.*.foo", "a.b.web.*.foo", TldRuleType.Wildcard, 5)]
+        //The exclamation mark is not part of the name and the left-most label is not part of the public suffix
+        [DataRow("!com", "com", TldRuleType.WildcardException, 0)]
+        [DataRow("!www.ck", "www.ck", TldRuleType.WildcardException, 1)]
+        [DataRow("!city.kobe.jp", "city.kobe.jp", TldRuleType.WildcardException, 2)]
+        public void Constructor_ValidRuleData_SetsNameTypeAndLabelCount(
+            string ruleData,
+            string expectedName,
+            TldRuleType expectedType,
+            int expectedLabelCount)
         {
-            var ex = Assert.ThrowsExactly<FormatException>(() => new TldRule("*com"));
-            Assert.AreEqual("Wildcard syntax not correct", ex.Message);
+            var tldRule = new TldRule(ruleData);
+
+            Assert.AreEqual(expectedName, tldRule.Name);
+            Assert.AreEqual(expectedType, tldRule.Type);
+            Assert.AreEqual(expectedLabelCount, tldRule.LabelCount);
+            Assert.AreEqual(expectedName, tldRule.ToString());
         }
 
         [TestMethod]
-        public void InvalidRuleTest4()
-        {
-            var ex = Assert.ThrowsExactly<FormatException>(() => new TldRule("*bar.foo"));
-            Assert.AreEqual("Wildcard syntax not correct", ex.Message);
-        }
-
-        [TestMethod]
-        public void InvalidRuleTest5()
-        {
-            var ex = Assert.ThrowsExactly<FormatException>(() => new TldRule(".com"));
-            Assert.AreEqual("Rule contains empty part", ex.Message);
-        }
-
-        [TestMethod]
-        public void InvalidRuleTest6()
-        {
-            var ex = Assert.ThrowsExactly<FormatException>(() => new TldRule("www..com"));
-            Assert.AreEqual("Rule contains empty part", ex.Message);
-        }
-
-        [TestMethod]
-        public void ValidRuleTest1()
+        public void Constructor_WithoutDivision_UsesUnknownDivision()
         {
             var tldRule = new TldRule("com");
-            Assert.AreEqual("com", tldRule.Name);
-            Assert.AreEqual(TldRuleType.Normal, tldRule.Type);
+
+            Assert.AreEqual(TldRuleDivision.Unknown, tldRule.Division);
         }
 
         [TestMethod]
-        public void ValidRuleTest2()
+        [DataRow(TldRuleDivision.ICANN)]
+        [DataRow(TldRuleDivision.Private)]
+        [DataRow(TldRuleDivision.Unknown)]
+        public void Constructor_WithDivision_SetsDivision(TldRuleDivision division)
         {
-            var tldRule = new TldRule("*.com");
-            Assert.AreEqual("*.com", tldRule.Name);
-            Assert.AreEqual(TldRuleType.Wildcard, tldRule.Type);
+            var tldRule = new TldRule("a.b.web.*.foo", division);
+
+            Assert.AreEqual(division, tldRule.Division);
         }
 
         [TestMethod]
-        public void ValidRuleTest3()
+        public void Equals_SameName_IsEqual()
         {
-            var tldRule = new TldRule("!com");
-            Assert.AreEqual("com", tldRule.Name);
-            Assert.AreEqual(TldRuleType.WildcardException, tldRule.Type);
+            var tldRule1 = new TldRule("co.uk", TldRuleDivision.ICANN);
+            var tldRule2 = new TldRule("CO.UK", TldRuleDivision.Unknown);
+
+            Assert.IsTrue(tldRule1.Equals(tldRule2));
+            Assert.IsTrue(tldRule1.Equals((object)tldRule2));
+            Assert.AreEqual(tldRule1.GetHashCode(), tldRule2.GetHashCode());
         }
 
         [TestMethod]
-        public void ValidRuleTest4()
+        public void Equals_DifferentNameOrType_IsNotEqual()
         {
             var tldRule = new TldRule("co.uk");
-            Assert.AreEqual("co.uk", tldRule.Name);
-            Assert.AreEqual(TldRuleType.Normal, tldRule.Type);
-        }
 
-        [TestMethod]
-        public void ValidRuleTest5()
-        {
-            var tldRule = new TldRule("*.*.foo");
-            Assert.AreEqual("*.*.foo", tldRule.Name);
-            Assert.AreEqual(TldRuleType.Wildcard, tldRule.Type);
-        }
-
-        [TestMethod]
-        public void ValidRuleTest6()
-        {
-            var tldRule = new TldRule("a.b.web.*.foo", TldRuleDivision.Private);
-            Assert.AreEqual("a.b.web.*.foo", tldRule.Name);
-            Assert.AreEqual(TldRuleDivision.Private, tldRule.Division);
+            Assert.IsFalse(tldRule.Equals(new TldRule("uk")));
+            Assert.IsFalse(tldRule.Equals(new TldRule("*.uk")));
+            Assert.IsFalse(tldRule.Equals((TldRule)null));
+            Assert.IsFalse(tldRule.Equals((object)null));
+            Assert.IsFalse(tldRule.Equals("co.uk"));
         }
     }
 }
