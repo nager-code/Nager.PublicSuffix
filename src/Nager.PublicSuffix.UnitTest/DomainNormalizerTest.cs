@@ -105,6 +105,102 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.IsNull(partlyNormalizedDomain);
         }
 
+        //Without a scheme the input must be a domain, the Uri class would extract the host of these inputs
+        [DataRow("microsoft.com/path")]
+        [DataRow("microsoft.com:443")]
+        [DataRow("microsoft.com?query")]
+        [DataRow("microsoft.com#fragment")]
+        [DataRow("user@microsoft.com")]
+        [DataRow("user:password@microsoft.com")]
+        [DataRow("micro soft.com")]
+        [DataRow("microsoft.com ")]
+        [DataRow(" microsoft.com")]
+        [DataRow("micro\tsoft.com")]
+        [DataRow("microsoft.com\n")]
+        [DataRow("*.microsoft.com")]
+        [DataRow("micro!soft.com")]
+        [DataRow("micro%20soft.com")]
+        [DataRow("micro\u00a0soft.com")]
+        [DataRow("ftp://microsoft.com")]
+        [DataRow("//microsoft.com")]
+        [DataRow("https://micro\u00a0soft.com")]
+        [DataRow("https://")]
+        [DataRow("https://./path")]
+        [TestMethod]
+        public void UriDomainNormalizer_InvalidCharacter_ReturnsNull(string domain)
+        {
+            var domainNormalizer = new UriDomainNormalizer();
+            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+            Assert.IsNull(domainParts);
+            Assert.IsNull(partlyNormalizedDomain);
+        }
+
+        //Of an url with the scheme http or https the host is used
+        [DataRow("https://microsoft.com/path")]
+        [DataRow("http://microsoft.com:8080")]
+        [DataRow("https://user:password@microsoft.com:8443/path?query#fragment")]
+        [DataRow("https://microsoft.com./path")]
+        [DataRow("HTTP://MICROSOFT.COM/")]
+        [TestMethod]
+        public void UriDomainNormalizer_UrlWithScheme_UsesHost(string domain)
+        {
+            var domainNormalizer = new UriDomainNormalizer();
+            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+            Assert.AreEqual("microsoft.com", partlyNormalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft" }, domainParts);
+        }
+
+        //Underscores and hyphens are part of a label (_dmarc), also characters outside of ASCII
+        [DataRow("_dmarc.microsoft.com", "_dmarc")]
+        [DataRow("-a.microsoft.com", "-a")]
+        [DataRow("a-.microsoft.com", "a-")]
+        [DataRow("123.microsoft.com", "123")]
+        [DataRow("食狮.microsoft.com", "食狮")]
+        [TestMethod]
+        public void UriDomainNormalizer_ValidLabelCharacter_ReturnsParts(string domain, string expectedLabel)
+        {
+            var domainNormalizer = new UriDomainNormalizer();
+            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+            Assert.AreEqual(domain, partlyNormalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft", expectedLabel }, domainParts);
+        }
+
+        //The label separators of IDNA (。 ． ｡) are handled like a full stop
+        [DataRow("microsoft\u3002com")]
+        [DataRow("microsoft\uff0ecom")]
+        [DataRow("microsoft\uff61com")]
+        [DataRow("microsoft.com\u3002")]
+        [DataRow("MICROSOFT\u3002COM\uff0e")]
+        [TestMethod]
+        public void DomainNormalizer_UnicodeLabelSeparator_IsHandledLikeFullStop(string domain)
+        {
+            foreach (var domainNormalizer in new IDomainNormalizer[] { new UriDomainNormalizer(), new IdnMappingDomainNormalizer() })
+            {
+                var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+                Assert.AreEqual("microsoft.com", partlyNormalizedDomain, domainNormalizer.GetType().Name);
+                CollectionAssert.AreEqual(new[] { "com", "microsoft" }, domainParts, domainNormalizer.GetType().Name);
+            }
+        }
+
+        [DataRow("\u3002")]
+        [DataRow("\uff0e\uff61")]
+        [DataRow(".\u3002.")]
+        [TestMethod]
+        public void DomainNormalizer_OnlyUnicodeLabelSeparators_ReturnsNull(string domain)
+        {
+            foreach (var domainNormalizer in new IDomainNormalizer[] { new UriDomainNormalizer(), new IdnMappingDomainNormalizer() })
+            {
+                var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+                Assert.IsNull(domainParts, domainNormalizer.GetType().Name);
+                Assert.IsNull(partlyNormalizedDomain, domainNormalizer.GetType().Name);
+            }
+        }
+
         //The normalizer accepts only a domain, an url or a host with port is not split into labels
         [DataRow("https://microsoft.com")]
         [DataRow("microsoft.com/path")]

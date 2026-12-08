@@ -15,6 +15,11 @@ namespace Nager.PublicSuffix
         /// <remarks>
         /// Follows the algorithm of the Public Suffix List. If no rule matches the top level domain, the implicit rule <c>*</c> prevails
         /// and the last label is used as top level domain, <see cref="IsValidDomain"/> returns false for such a domain.
+        /// <para>
+        /// The input must be a domain, a single trailing dot and the label separators of IDNA (<c>。</c>, <c>．</c> and <c>｡</c>) are accepted.
+        /// A host with port or path (<c>example.com:80</c>) or an email address is not a domain. The default normalizer
+        /// accepts in addition an url that starts with <c>http://</c> or <c>https://</c> and uses its host.
+        /// </para>
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,

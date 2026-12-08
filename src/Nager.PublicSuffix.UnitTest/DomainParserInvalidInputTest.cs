@@ -55,6 +55,25 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("ftp://example.com")]
         [DataRow("[::1]")]
         [DataRow("::1")]
+        //Not a domain, the Uri class would extract a host
+        [DataRow("example.com/path")]
+        [DataRow("example.com:80")]
+        [DataRow("user@example.com")]
+        [DataRow("user:password@example.com")]
+        [DataRow("example.com?query")]
+        [DataRow("example.com#fragment")]
+        [DataRow("example.com ")]
+        [DataRow("www.example.com\n")]
+        [DataRow("exa\u00a0mple.com")]
+        //Only one trailing dot is the root, a second one is an empty label
+        [DataRow("example.com..")]
+        [DataRow("example.com...")]
+        [DataRow("example.com.\u3002")]
+        [DataRow("https://example.com..")]
+        //Empty label with a label separator of IDNA
+        [DataRow("\u3002example.com")]
+        [DataRow("example\u3002\u3002com")]
+        [DataRow("example.\uff0ecom")]
         public void Parse_InvalidCharacter_ReturnsNull(string domain)
         {
             foreach (var (name, domainParser) in CreateDomainParsers())
@@ -66,26 +85,70 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         /// <summary>
-        /// The <see cref="IdnMappingDomainNormalizer"/> accepts only a domain,
-        /// the <see cref="UriDomainNormalizer"/> extracts the host of such an input
+        /// The <see cref="IdnMappingDomainNormalizer"/> accepts only a domain
         /// </summary>
         [TestMethod]
         [DataRow("http://example.com")]
         [DataRow("https://www.example.co.uk/path")]
-        [DataRow("example.com/path")]
-        [DataRow("example.com:80")]
-        [DataRow("user@example.com")]
-        [DataRow("example.com?query")]
-        [DataRow("example.com#fragment")]
-        [DataRow("example.com ")]
-        [DataRow("www.example.com\n")]
-        public void Parse_UrlLikeInputWithIdnMappingNormalization_ReturnsNull(string domain)
+        [DataRow("https://user@www.example.co.uk:8443/path?query#fragment")]
+        public void Parse_UrlWithIdnMappingNormalization_ReturnsNull(string domain)
         {
             var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
 
             Assert.IsNull(domainParser.Parse(domain));
             Assert.IsFalse(domainParser.IsValidDomain(domain));
             Assert.IsFalse(domainParser.TryParse(domain, out _));
+        }
+
+        /// <summary>
+        /// The <see cref="UriDomainNormalizer"/> uses the host of an url with the scheme http or https
+        /// </summary>
+        [TestMethod]
+        [DataRow("http://example.com", "example.com", "example.com")]
+        [DataRow("https://www.example.co.uk/path", "www.example.co.uk", "example.co.uk")]
+        [DataRow("https://user@www.example.co.uk:8443/path?query#fragment", "www.example.co.uk", "example.co.uk")]
+        [DataRow("HTTPS://WWW.EXAMPLE.CO.UK./path", "www.example.co.uk", "example.co.uk")]
+        [DataRow("https://www.example\u3002co.uk/path", "www.example.co.uk", "example.co.uk")]
+        public void Parse_UrlWithUriNormalization_UsesHost(string domain, string expectedFullyQualifiedDomainName, string expectedRegistrableDomain)
+        {
+            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
+
+            var domainInfo = domainParser.Parse(domain);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+        }
+
+        /// <summary>
+        /// The label separators of IDNA (。 ． ｡) are handled like a full stop
+        /// </summary>
+        [TestMethod]
+        [DataRow("www.example\u3002co.uk", "www.example.co.uk", "example.co.uk", "co.uk")]
+        [DataRow("www\uff0eexample\uff61co\u3002uk", "www.example.co.uk", "example.co.uk", "co.uk")]
+        [DataRow("example.com\u3002", "example.com", "example.com", "com")]
+        [DataRow("EXAMPLE\u3002COM", "example.com", "example.com", "com")]
+        [DataRow("xn--55qx5d\u3002cn", "xn--55qx5d.cn", null, "xn--55qx5d.cn")]
+        public void Parse_UnicodeLabelSeparator_ReturnsSameResultAsWithFullStop(
+            string domain,
+            string expectedFullyQualifiedDomainName,
+            string expectedRegistrableDomain,
+            string expectedTopLevelDomain)
+        {
+            foreach (var (name, domainParser) in CreateDomainParsers())
+            {
+                var domainInfo = domainParser.Parse(domain);
+
+                Assert.IsNotNull(domainInfo, name);
+                Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName, name);
+                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain, name);
+                Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain, name);
+
+                var isValid = expectedRegistrableDomain != null;
+                Assert.AreEqual(isValid, domainParser.IsValidDomain(domain), name);
+                Assert.AreEqual(isValid, domainParser.TryParse(domain, out var tryParseDomainInfo), name);
+                Assert.AreEqual(isValid ? expectedFullyQualifiedDomainName : null, tryParseDomainInfo?.FullyQualifiedDomainName, name);
+            }
         }
 
         [TestMethod]
@@ -162,47 +225,89 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         /// <summary>
-        /// With the <see cref="IdnMappingDomainNormalizer"/> a result is always the unchanged input (lower case, without trailing dot),
-        /// no part of an url and no whitespace ends up in a label
+        /// No part of an url, no whitespace and no label separator of IDNA ends up in a label,
+        /// and the parts of the result fit together
         /// </summary>
         [TestMethod]
-        public void Parse_RandomInputWithIdnMappingNormalization_ResultContainsOnlyLabelCharacters()
+        public void Parse_RandomInput_ResultIsConsistent()
         {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
+            var inputs = CreateRandomInputs();
             var failures = new List<string>();
-            var resultCount = 0;
 
-            foreach (var input in CreateRandomInputs())
+            foreach (var (name, domainParser) in CreateDomainParsers())
             {
-                var domainInfo = domainParser.Parse(input);
-                if (domainInfo == null)
+                var resultCount = 0;
+
+                foreach (var input in inputs)
                 {
-                    continue;
-                }
-
-                resultCount++;
-
-                var fullyQualifiedDomainName = domainInfo.FullyQualifiedDomainName;
-                if (fullyQualifiedDomainName != input.TrimEnd('.').ToLowerInvariant())
-                {
-                    failures.Add($"{Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input");
-                }
-
-                foreach (var character in fullyQualifiedDomainName)
-                {
-                    var isAsciiLabelCharacter = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' || character == '_' || character == '.';
-                    var isUnicodeLabelCharacter = character > 127 && !char.IsWhiteSpace(character) && !char.IsControl(character);
-
-                    if (!isAsciiLabelCharacter && !isUnicodeLabelCharacter)
+                    var domainInfo = domainParser.Parse(input);
+                    if (domainInfo == null)
                     {
-                        failures.Add($"{Describe(input)}: FullyQualifiedDomainName contains \\u{(int)character:x4}");
-                        break;
+                        continue;
+                    }
+
+                    resultCount++;
+
+                    var fullyQualifiedDomainName = domainInfo.FullyQualifiedDomainName;
+                    var hasScheme = input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+                    //The IdnMappingDomainNormalizer does not change the input, the UriDomainNormalizer changes the notation of some unicode characters
+                    var inputWithoutTrailingDot = ReplaceUnicodeLabelSeparators(input);
+                    inputWithoutTrailingDot = inputWithoutTrailingDot.EndsWith('.') ? inputWithoutTrailingDot.Substring(0, inputWithoutTrailingDot.Length - 1) : inputWithoutTrailingDot;
+
+                    if (name == nameof(IdnMappingDomainNormalizer) && fullyQualifiedDomainName != inputWithoutTrailingDot.ToLowerInvariant())
+                    {
+                        failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input");
+                    }
+
+                    foreach (var character in fullyQualifiedDomainName)
+                    {
+                        var isAsciiLabelCharacter = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' || character == '_' || character == '.';
+                        var isUnicodeLabelCharacter = character > 127 && !char.IsWhiteSpace(character) && !char.IsControl(character) && ReplaceUnicodeLabelSeparators(character.ToString()) != ".";
+
+                        if (!isAsciiLabelCharacter && !isUnicodeLabelCharacter)
+                        {
+                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} contains \\u{(int)character:x4}");
+                            break;
+                        }
+                    }
+
+                    if (domainInfo.RegistrableDomain == null)
+                    {
+                        if (domainInfo.TopLevelDomain != fullyQualifiedDomainName || domainInfo.Domain != null || domainInfo.Subdomain != null)
+                        {
+                            failures.Add($"{name} {Describe(input)}: without registrable domain the FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} must be the TopLevelDomain {Describe(domainInfo.TopLevelDomain)}");
+                        }
+                    }
+                    else
+                    {
+                        var expectedRegistrableDomain = $"{domainInfo.Domain}.{domainInfo.TopLevelDomain}";
+                        var expectedFullyQualifiedDomainName = domainInfo.Subdomain == null ? expectedRegistrableDomain : $"{domainInfo.Subdomain}.{expectedRegistrableDomain}";
+
+                        if (domainInfo.RegistrableDomain != expectedRegistrableDomain || fullyQualifiedDomainName != expectedFullyQualifiedDomainName || string.IsNullOrEmpty(domainInfo.Domain))
+                        {
+                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)}, RegistrableDomain {Describe(domainInfo.RegistrableDomain)}, TopLevelDomain {Describe(domainInfo.TopLevelDomain)} do not fit together");
+                        }
+
+                        //Parse and TryParse agree, TryParse only rejects in addition an url and a top level domain that is not part of the list.
+                        //With the IdnMappingDomainNormalizer TryParse is stricter, it applies also the rules of the Uri class (length of a label)
+                        var isPartOfList = domainInfo.TopLevelDomainRule.Name != "*";
+                        if (name == nameof(UriDomainNormalizer) && !hasScheme && isPartOfList && !domainParser.TryParse(input, out _))
+                        {
+                            failures.Add($"{name} {Describe(input)}: Parse returns {Describe(fullyQualifiedDomainName)} but TryParse fails");
+                        }
                     }
                 }
+
+                Assert.IsGreaterThan(100, resultCount, $"{name}: The random inputs must contain valid domains");
             }
 
-            Assert.IsGreaterThan(100, resultCount, "The random inputs must contain valid domains");
             Assert.IsEmpty(failures, $"{failures.Count} failures, the first are:{Environment.NewLine}{string.Join(Environment.NewLine, failures.GetRange(0, Math.Min(20, failures.Count)))}");
+        }
+
+        private static string ReplaceUnicodeLabelSeparators(string input)
+        {
+            return input.Replace('\u3002', '.').Replace('\uff0e', '.').Replace('\uff61', '.');
         }
 
         private static List<string> CreateRandomInputs()
@@ -211,7 +316,7 @@ namespace Nager.PublicSuffix.UnitTest
             [
                 ".", "..", "-", "_", "*", "!", " ", "\t", "\n", "\0", "%", "%20", "%zz", "/", "\\", ":", "@", "?", "#", "[", "]", "(", ")", "+", "=", "~", "'", "\"",
                 "xn--", "xn--zz", "xn--55qx5d", "http://", "https://", "ftp://", "//", "com", "co.uk", "uk", "ck", "www", "kobe.jp", "city", "example", "unlisted",
-                "a", "Z", "0", "9", "127.0.0.1", "::1", "256", "0x7f", "é", "ß", "İ", "ı", "食狮", "公司", "\u200d", "\u00ad", "\ud83d\ude00", "\ud83d", "。", "．",
+                "a", "Z", "0", "9", "127.0.0.1", "::1", "256", "0x7f", "é", "ß", "İ", "ı", "食狮", "公司", "\u200d", "\u00ad", "\ud83d\ude00", "\ud83d", "。", "．", "｡", "\u00a0",
                 new string('a', 63), new string('a', 64), new string('b', 260)
             ];
 

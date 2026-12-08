@@ -85,6 +85,10 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 `Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters or an ip address. It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
 
+The input of `Parse(string)` must be a domain. A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`. For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a string that starts with `http://` or `https://` and uses its host.
+
+A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
+
 ### Handle a Failure on Loading the Rules
 
 `BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
