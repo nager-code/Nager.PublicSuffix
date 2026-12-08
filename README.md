@@ -4,7 +4,7 @@ With so many different endings for domain names, it's hard to know if they're va
 
 ## Features
 
-- High performance
+- High performance, a domain is parsed in about one microsecond ([benchmark](#performance))
 - Follows the algorithm of the Public Suffix List and passes the official [test vectors](https://github.com/publicsuffix/list/blob/main/tests/test_psl.txt)
 - Loads the list from the web (with or without a cache), from a local file or from your own rules
 - Filter for the ICANN or the private part of the list
@@ -334,6 +334,30 @@ public class RuleUpdateService(IRuleProvider ruleProvider, ILogger<RuleUpdateSer
         }
     }
 }
+```
+
+## Performance
+
+A domain is parsed in about one microsecond. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
+
+| Domain                          | `UriDomainNormalizer` (default) | `IdnMappingDomainNormalizer` |
+| ------------------------------- | ------------------------------: | ---------------------------: |
+| `example.com`                   |                1.1 μs / 1,376 B |             0.7 μs / 1,072 B |
+| `www.amazon.co.uk`              |                1.4 μs / 1,656 B |             0.8 μs / 1,328 B |
+| `www.city.kawasaki.jp`          |                1.8 μs / 1,800 B |             0.9 μs / 1,448 B |
+| `www.食狮.公司.cn`              |                4.0 μs / 1,920 B |             1.0 μs / 1,352 B |
+| `www.xn--85x722f.xn--55qx5d.cn` |                2.8 μs / 1,816 B |             1.8 μs / 1,432 B |
+| `sub.test.unlisted`             |                1.2 μs / 1,440 B |             0.7 μs / 1,112 B |
+| `sub..example.com` (invalid)    |                  0.2 μs / 280 B |               0.2 μs / 328 B |
+
+The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and 32 bytes more.
+
+Loading the list with 10,568 rules takes about 6 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
+
+The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 20 %. Run the benchmarks on your own hardware with the following command.
+
+```
+dotnet run -c Release --project src/Nager.PublicSuffix.Benchmark -- --filter "*"
 ```
 
 ## Migration From Version 3 to Version 4
