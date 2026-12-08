@@ -1,6 +1,5 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
@@ -14,21 +13,18 @@ namespace Nager.PublicSuffix.UnitTest
     [TestClass]
     public class DomainParserRulesNotLoadedTest
     {
-        private static IDomainParser CreateDomainParser(bool useIdnMappingNormalizer)
+        private static IDomainParser CreateDomainParser()
         {
             //BuildAsync is not called, the rule provider has no rules
             var ruleProvider = new LocalFileRuleProvider("public_suffix_list.dat");
-            IDomainNormalizer domainNormalizer = useIdnMappingNormalizer ? new IdnMappingDomainNormalizer() : new UriDomainNormalizer();
 
-            return new DomainParser(ruleProvider, domainNormalizer);
+            return new DomainParser(ruleProvider);
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void Parse_RulesNotLoaded_ThrowsInvalidOperationException(bool useIdnMappingNormalizer)
+        public void Parse_RulesNotLoaded_ThrowsInvalidOperationException()
         {
-            var domainParser = CreateDomainParser(useIdnMappingNormalizer);
+            var domainParser = CreateDomainParser();
 
             var exception = Assert.ThrowsExactly<InvalidOperationException>(() => domainParser.Parse("www.example.com"));
 
@@ -37,32 +33,26 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void Parse_UriAndRulesNotLoaded_ThrowsInvalidOperationException(bool useIdnMappingNormalizer)
+        public void Parse_UriAndRulesNotLoaded_ThrowsInvalidOperationException()
         {
-            var domainParser = CreateDomainParser(useIdnMappingNormalizer);
+            var domainParser = CreateDomainParser();
 
             Assert.ThrowsExactly<InvalidOperationException>(() => domainParser.Parse(new Uri("https://www.example.com")));
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void IsValidDomain_RulesNotLoaded_ThrowsInvalidOperationException(bool useIdnMappingNormalizer)
+        public void IsValidDomain_RulesNotLoaded_ThrowsInvalidOperationException()
         {
-            var domainParser = CreateDomainParser(useIdnMappingNormalizer);
+            var domainParser = CreateDomainParser();
 
             //Missing rules are a usage error and must not be reported as an invalid domain
             Assert.ThrowsExactly<InvalidOperationException>(() => domainParser.IsValidDomain("www.example.com"));
         }
 
         [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void TryParse_RulesNotLoaded_ThrowsInvalidOperationException(bool useIdnMappingNormalizer)
+        public void TryParse_RulesNotLoaded_ThrowsInvalidOperationException()
         {
-            var domainParser = CreateDomainParser(useIdnMappingNormalizer);
+            var domainParser = CreateDomainParser();
 
             Assert.ThrowsExactly<InvalidOperationException>(() => domainParser.TryParse("www.example.com", out _));
         }

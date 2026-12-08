@@ -19,14 +19,14 @@ namespace Nager.PublicSuffix
         /// Creates and initializes a DomainParser
         /// </summary>
         /// <param name="ruleProvider">A rule provider from interface <see cref="IRuleProvider"/>.</param>
-        /// <param name="domainNormalizer">An <see cref="IDomainNormalizer"/>.</param>
+        /// <param name="domainNormalizer">An own <see cref="IDomainNormalizer"/>, without it the <see cref="DomainNormalizer"/> is used.</param>
         /// <exception cref="ArgumentNullException"><paramref name="ruleProvider"/> is null.</exception>
         public DomainParser(
             IRuleProvider ruleProvider,
             IDomainNormalizer? domainNormalizer = default)
         {
             this._ruleProvider = ruleProvider ?? throw new ArgumentNullException(nameof(ruleProvider));
-            this._domainNormalizer = domainNormalizer ?? new UriDomainNormalizer();
+            this._domainNormalizer = domainNormalizer ?? new DomainNormalizer();
         }
 
         /// <inheritdoc/>

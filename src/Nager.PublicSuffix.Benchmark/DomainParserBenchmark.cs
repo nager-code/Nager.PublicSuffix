@@ -1,5 +1,4 @@
 ﻿using BenchmarkDotNet.Attributes;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.RuleProviders;
 
 namespace Nager.PublicSuffix.Benchmark
@@ -11,12 +10,6 @@ namespace Nager.PublicSuffix.Benchmark
     public class DomainParserBenchmark
     {
         private DomainParser _domainParser = null!;
-
-        /// <summary>
-        /// The domain normalizer of the domain parser
-        /// </summary>
-        [Params(DomainNormalizerType.Uri, DomainNormalizerType.IdnMapping)]
-        public DomainNormalizerType Normalizer { get; set; }
 
         /// <summary>
         /// The domain, one for every kind of rule and input
@@ -44,11 +37,7 @@ namespace Nager.PublicSuffix.Benchmark
             var ruleProvider = new LocalFileRuleProvider(PublicSuffixListFile.Path);
             await ruleProvider.BuildAsync();
 
-            IDomainNormalizer domainNormalizer = this.Normalizer == DomainNormalizerType.Uri
-                ? new UriDomainNormalizer()
-                : new IdnMappingDomainNormalizer();
-
-            this._domainParser = new DomainParser(ruleProvider, domainNormalizer);
+            this._domainParser = new DomainParser(ruleProvider);
         }
 
         /// <summary>

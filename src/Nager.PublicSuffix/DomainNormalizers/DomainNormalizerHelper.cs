@@ -7,7 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Nager.PublicSuffix.DomainNormalizers
 {
     /// <summary>
-    /// Checks and conversions that are the same for all domain normalizers
+    /// Checks and conversions of the <see cref="DomainNormalizer"/> and the <see cref="DomainParser"/>
     /// </summary>
     internal static class DomainNormalizerHelper
     {

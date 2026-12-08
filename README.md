@@ -252,7 +252,7 @@ A single trailing dot (`example.com.`) is removed. The label separators of IDNA 
 
 ### Urls
 
-Use `Parse(Uri)` for an url. The default `UriDomainNormalizer` also accepts a string that starts with `http://` or `https://` and uses its host. `TryParse` and `IsValidDomain` only accept a domain.
+Use `Parse(Uri)` for an url. `Parse(string)` also accepts a string that starts with `http://` or `https://` and uses its host. `TryParse` and `IsValidDomain` only accept a domain.
 
 ```cs
 var domainInfo = domainParser.Parse(new Uri("https://sub.test.co.uk:8443/path?query=1"));
@@ -314,24 +314,17 @@ A new version of Unicode is published about once a year, the workflow `Update Un
 
 ### Domain Normalizer
 
-The domain normalizer checks the input and splits it into labels. It is the optional second parameter of the `DomainParser`.
+The domain normalizer checks the input and splits it into labels. The `DomainParser` uses the class `DomainNormalizer`, it converts the domain to its canonical form, see [Internationalized Domain Names](#internationalized-domain-names).
 
-| Domain normalizer            | Description                                                                                         |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| `UriDomainNormalizer`        | Default, validates the domain with the `Uri` class of .NET and accepts an url with `http://` or `https://` |
-| `IdnMappingDomainNormalizer` | Accepts only a domain and does not apply the host name rules of the `Uri` class                      |
-
-Both domain normalizers convert the domain to its canonical form, see [Internationalized Domain Names](#internationalized-domain-names). The `Uri` class rejects some names that are valid in the DNS. Use the `IdnMappingDomainNormalizer` if you work with such names, for example with the names of DKIM records.
+A domain is not validated with the `Uri` class of .NET. The host name rules of this class depend on the position of an underscore or a hyphen and reject some names that are valid in the DNS, for example the names of DKIM records.
 
 ```cs
-var domainParser = new DomainParser(ruleProvider, new IdnMappingDomainNormalizer());
-
 var domainInfo = domainParser.Parse("mail.dkim1._domainkey.example.com");
 //domainInfo.RegistrableDomain = "example.com";
 //domainInfo.Subdomain = "mail.dkim1._domainkey";
-
-//The default UriDomainNormalizer gives null for this domain
 ```
+
+The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`.
 
 ## ASP.NET Core Integration
 

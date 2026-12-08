@@ -1,5 +1,4 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Collections.Generic;
@@ -14,11 +13,7 @@ namespace Nager.PublicSuffix.UnitTest
     [TestClass]
     public class DomainParserInvalidInputTest
     {
-        private static IEnumerable<(string name, IDomainParser domainParser)> CreateDomainParsers()
-        {
-            yield return (nameof(UriDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer()));
-            yield return (nameof(IdnMappingDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer()));
-        }
+        private static readonly IDomainParser _domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider);
 
         [TestMethod]
         //Empty label
@@ -33,13 +28,10 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("\t")]
         public void Parse_InvalidDomain_ReturnsNull(string domain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.IsNull(domainParser.Parse(domain), name);
-                Assert.IsFalse(domainParser.IsValidDomain(domain), name);
-                Assert.IsFalse(domainParser.TryParse(domain, out var domainInfo), name);
-                Assert.IsNull(domainInfo, name);
-            }
+            Assert.IsNull(_domainParser.Parse(domain));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out var domainInfo));
+            Assert.IsNull(domainInfo);
         }
 
         [TestMethod]
@@ -77,32 +69,13 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("example.\uff0ecom")]
         public void Parse_InvalidCharacter_ReturnsNull(string domain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.IsNull(domainParser.Parse(domain), name);
-                Assert.IsFalse(domainParser.IsValidDomain(domain), name);
-                Assert.IsFalse(domainParser.TryParse(domain, out _), name);
-            }
+            Assert.IsNull(_domainParser.Parse(domain));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out _));
         }
 
         /// <summary>
-        /// The <see cref="IdnMappingDomainNormalizer"/> accepts only a domain
-        /// </summary>
-        [TestMethod]
-        [DataRow("http://example.com")]
-        [DataRow("https://www.example.co.uk/path")]
-        [DataRow("https://user@www.example.co.uk:8443/path?query#fragment")]
-        public void Parse_UrlWithIdnMappingNormalization_ReturnsNull(string domain)
-        {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
-
-            Assert.IsNull(domainParser.Parse(domain));
-            Assert.IsFalse(domainParser.IsValidDomain(domain));
-            Assert.IsFalse(domainParser.TryParse(domain, out _));
-        }
-
-        /// <summary>
-        /// The <see cref="UriDomainNormalizer"/> uses the host of an url with the scheme http or https
+        /// Of an url with the scheme http or https the host is used
         /// </summary>
         [TestMethod]
         [DataRow("http://example.com", "example.com", "example.com")]
@@ -110,25 +83,22 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("https://user@www.example.co.uk:8443/path?query#fragment", "www.example.co.uk", "example.co.uk")]
         [DataRow("HTTPS://WWW.EXAMPLE.CO.UK./path", "www.example.co.uk", "example.co.uk")]
         [DataRow("https://www.example\u3002co.uk/path", "www.example.co.uk", "example.co.uk")]
-        public void Parse_UrlWithUriNormalization_UsesHost(string domain, string expectedFullyQualifiedDomainName, string expectedRegistrableDomain)
+        public void Parse_Url_UsesHost(string domain, string expectedFullyQualifiedDomainName, string expectedRegistrableDomain)
         {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-
-            var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
             Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
 
             //An url is not a valid domain
-            Assert.IsFalse(domainParser.IsValidDomain(domain));
-            Assert.IsFalse(domainParser.TryParse(domain, out var tryParseDomainInfo));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out var tryParseDomainInfo));
             Assert.IsNull(tryParseDomainInfo);
         }
 
         /// <summary>
-        /// TryParse and IsValidDomain use only the domain normalizer, the <see cref="IdnMappingDomainNormalizer"/> does not apply
-        /// the rules of the Uri class (position of an underscore or hyphen)
+        /// A domain is not checked with the host name rules of the Uri class (position of an underscore or hyphen)
         /// </summary>
         [TestMethod]
         [DataRow("mail.dkim1._domainkey.example.com", "example.com")]
@@ -136,20 +106,11 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("double.sub.-example.com", "-example.com")]
         public void TryParse_DomainThatTheUriClassRejects_AgreesWithParse(string domain, string expectedRegistrableDomain)
         {
-            var idnMappingDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
-
-            Assert.AreEqual(expectedRegistrableDomain, idnMappingDomainParser.Parse(domain)?.RegistrableDomain);
-            Assert.IsTrue(idnMappingDomainParser.IsValidDomain(domain));
-            Assert.IsTrue(idnMappingDomainParser.TryParse(domain, out var domainInfo));
+            Assert.AreEqual(expectedRegistrableDomain, _domainParser.Parse(domain)?.RegistrableDomain);
+            Assert.IsTrue(_domainParser.IsValidDomain(domain));
+            Assert.IsTrue(_domainParser.TryParse(domain, out var domainInfo));
             Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
             Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
-
-            var uriDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-
-            Assert.IsNull(uriDomainParser.Parse(domain));
-            Assert.IsFalse(uriDomainParser.IsValidDomain(domain));
-            Assert.IsFalse(uriDomainParser.TryParse(domain, out domainInfo));
-            Assert.IsNull(domainInfo);
         }
 
         [TestMethod]
@@ -158,16 +119,13 @@ namespace Nager.PublicSuffix.UnitTest
             //The Uri class converts the upper case sharp s (U+1E9E) to the lower case sharp s
             const string domain = "FA\u1e9e.de";
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual("fa\u00df.de", domainInfo.RegistrableDomain, name);
-                Assert.IsTrue(domainParser.IsValidDomain(domain), name);
-                Assert.IsTrue(domainParser.TryParse(domain, out var tryParseDomainInfo), name);
-                Assert.AreEqual("fa\u00df.de", tryParseDomainInfo.RegistrableDomain, name);
-            }
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("fa\u00df.de", domainInfo.RegistrableDomain);
+            Assert.IsTrue(_domainParser.IsValidDomain(domain));
+            Assert.IsTrue(_domainParser.TryParse(domain, out var tryParseDomainInfo));
+            Assert.AreEqual("fa\u00df.de", tryParseDomainInfo.RegistrableDomain);
         }
 
         /// <summary>
@@ -185,20 +143,17 @@ namespace Nager.PublicSuffix.UnitTest
             string expectedRegistrableDomain,
             string expectedTopLevelDomain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain, name);
-                Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain, name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
 
-                var isValid = expectedRegistrableDomain != null;
-                Assert.AreEqual(isValid, domainParser.IsValidDomain(domain), name);
-                Assert.AreEqual(isValid, domainParser.TryParse(domain, out var tryParseDomainInfo), name);
-                Assert.AreEqual(isValid ? expectedFullyQualifiedDomainName : null, tryParseDomainInfo?.FullyQualifiedDomainName, name);
-            }
+            var isValid = expectedRegistrableDomain != null;
+            Assert.AreEqual(isValid, _domainParser.IsValidDomain(domain));
+            Assert.AreEqual(isValid, _domainParser.TryParse(domain, out var tryParseDomainInfo));
+            Assert.AreEqual(isValid ? expectedFullyQualifiedDomainName : null, tryParseDomainInfo?.FullyQualifiedDomainName);
         }
 
         [TestMethod]
@@ -207,27 +162,22 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("www.食狮.公司.cn", "食狮.公司.cn")]
         public void Parse_UnderscoreHyphenAndUnicode_AreValidInALabel(string domain, string expectedRegistrableDomain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain, name);
-            }
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
         }
 
         [TestMethod]
         [DataRow("xn--zz.com")]
         [DataRow("xn--.com")]
         [DataRow("www.xn--zz.co.uk")]
-        public void Parse_InvalidPunycodeWithIdnMappingNormalization_ReturnsNull(string domain)
+        public void Parse_InvalidPunycode_ReturnsNull(string domain)
         {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
-
-            Assert.IsNull(domainParser.Parse(domain));
-            Assert.IsFalse(domainParser.IsValidDomain(domain));
-            Assert.IsFalse(domainParser.TryParse(domain, out _));
+            Assert.IsNull(_domainParser.Parse(domain));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out _));
         }
 
         /// <summary>
@@ -239,35 +189,32 @@ namespace Nager.PublicSuffix.UnitTest
             var inputs = CreateRandomInputs();
             var failures = new List<string>();
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
+            foreach (var input in inputs)
             {
-                foreach (var input in inputs)
+                try
                 {
-                    try
+                    var domainInfo = _domainParser.Parse(input);
+                    var isValid = _domainParser.IsValidDomain(input);
+                    var success = _domainParser.TryParse(input, out var tryParseDomainInfo);
+
+                    if (isValid != success || success != (tryParseDomainInfo != null))
                     {
-                        var domainInfo = domainParser.Parse(input);
-                        var isValid = domainParser.IsValidDomain(input);
-                        var success = domainParser.TryParse(input, out var tryParseDomainInfo);
-
-                        if (isValid != success || success != (tryParseDomainInfo != null))
-                        {
-                            failures.Add($"{name} {Describe(input)}: IsValidDomain {isValid}, TryParse {success}");
-                        }
-
-                        if (success && domainInfo == null)
-                        {
-                            failures.Add($"{name} {Describe(input)}: TryParse succeeds but Parse returns null");
-                        }
-
-                        if (Uri.TryCreate(input, UriKind.RelativeOrAbsolute, out var uri))
-                        {
-                            domainParser.Parse(uri);
-                        }
+                        failures.Add($"{Describe(input)}: IsValidDomain {isValid}, TryParse {success}");
                     }
-                    catch (Exception exception)
+
+                    if (success && domainInfo == null)
                     {
-                        failures.Add($"{name} {Describe(input)}: {exception.GetType().Name} {exception.Message}");
+                        failures.Add($"{Describe(input)}: TryParse succeeds but Parse returns null");
                     }
+
+                    if (Uri.TryCreate(input, UriKind.RelativeOrAbsolute, out var uri))
+                    {
+                        _domainParser.Parse(uri);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    failures.Add($"{Describe(input)}: {exception.GetType().Name} {exception.Message}");
                 }
             }
 
@@ -284,80 +231,77 @@ namespace Nager.PublicSuffix.UnitTest
             var inputs = CreateRandomInputs();
             var failures = new List<string>();
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
+            var resultCount = 0;
+
+            foreach (var input in inputs)
             {
-                var resultCount = 0;
-
-                foreach (var input in inputs)
+                var domainInfo = _domainParser.Parse(input);
+                if (domainInfo == null)
                 {
-                    var domainInfo = domainParser.Parse(input);
-                    if (domainInfo == null)
+                    continue;
+                }
+
+                resultCount++;
+
+                var fullyQualifiedDomainName = domainInfo.FullyQualifiedDomainName;
+                var hasScheme = input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+                //The FullyQualifiedDomainName is the canonical form of the input, the mapping of IDNA does not change it a second time
+                var canonicalDomainInfo = _domainParser.Parse(fullyQualifiedDomainName);
+                if (canonicalDomainInfo?.FullyQualifiedDomainName != fullyQualifiedDomainName || canonicalDomainInfo.RegistrableDomain != domainInfo.RegistrableDomain)
+                {
+                    failures.Add($"{Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the canonical form, parsing it gives {Describe(canonicalDomainInfo?.FullyQualifiedDomainName ?? "null")}");
+                }
+
+                //The canonical form of ASCII is lower case
+                if (!hasScheme && fullyQualifiedDomainName.All(x => x < 128) && input.All(x => x < 128))
+                {
+                    var inputWithoutTrailingDot = input.EndsWith('.') ? input.Substring(0, input.Length - 1) : input;
+                    if (fullyQualifiedDomainName != inputWithoutTrailingDot.ToLowerInvariant())
                     {
-                        continue;
-                    }
-
-                    resultCount++;
-
-                    var fullyQualifiedDomainName = domainInfo.FullyQualifiedDomainName;
-                    var hasScheme = input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
-                    //The FullyQualifiedDomainName is the canonical form of the input, the mapping of IDNA does not change it a second time
-                    var canonicalDomainInfo = domainParser.Parse(fullyQualifiedDomainName);
-                    if (canonicalDomainInfo?.FullyQualifiedDomainName != fullyQualifiedDomainName || canonicalDomainInfo.RegistrableDomain != domainInfo.RegistrableDomain)
-                    {
-                        failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the canonical form, parsing it gives {Describe(canonicalDomainInfo?.FullyQualifiedDomainName ?? "null")}");
-                    }
-
-                    //The canonical form of ASCII is lower case
-                    if (!hasScheme && fullyQualifiedDomainName.All(x => x < 128) && input.All(x => x < 128))
-                    {
-                        var inputWithoutTrailingDot = input.EndsWith('.') ? input.Substring(0, input.Length - 1) : input;
-                        if (fullyQualifiedDomainName != inputWithoutTrailingDot.ToLowerInvariant())
-                        {
-                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input in lower case");
-                        }
-                    }
-
-                    foreach (var character in fullyQualifiedDomainName)
-                    {
-                        var isAsciiLabelCharacter = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' || character == '_' || character == '.';
-                        var isUnicodeLabelCharacter = character > 127 && !char.IsWhiteSpace(character) && !char.IsControl(character) && ReplaceUnicodeLabelSeparators(character.ToString()) != ".";
-
-                        if (!isAsciiLabelCharacter && !isUnicodeLabelCharacter)
-                        {
-                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} contains \\u{(int)character:x4}");
-                            break;
-                        }
-                    }
-
-                    if (domainInfo.RegistrableDomain == null)
-                    {
-                        if (domainInfo.TopLevelDomain != fullyQualifiedDomainName || domainInfo.Domain != null || domainInfo.Subdomain != null)
-                        {
-                            failures.Add($"{name} {Describe(input)}: without registrable domain the FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} must be the TopLevelDomain {Describe(domainInfo.TopLevelDomain)}");
-                        }
-                    }
-                    else
-                    {
-                        var expectedRegistrableDomain = $"{domainInfo.Domain}.{domainInfo.TopLevelDomain}";
-                        var expectedFullyQualifiedDomainName = domainInfo.Subdomain == null ? expectedRegistrableDomain : $"{domainInfo.Subdomain}.{expectedRegistrableDomain}";
-
-                        if (domainInfo.RegistrableDomain != expectedRegistrableDomain || fullyQualifiedDomainName != expectedFullyQualifiedDomainName || string.IsNullOrEmpty(domainInfo.Domain))
-                        {
-                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)}, RegistrableDomain {Describe(domainInfo.RegistrableDomain)}, TopLevelDomain {Describe(domainInfo.TopLevelDomain)} do not fit together");
-                        }
-
-                        //Parse and TryParse agree, TryParse only rejects in addition an url and a top level domain that is not part of the list
-                        var isPartOfList = domainInfo.TopLevelDomainRule.Name != "*";
-                        if (!hasScheme && isPartOfList && !domainParser.TryParse(input, out _))
-                        {
-                            failures.Add($"{name} {Describe(input)}: Parse returns {Describe(fullyQualifiedDomainName)} but TryParse fails");
-                        }
+                        failures.Add($"{Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input in lower case");
                     }
                 }
 
-                Assert.IsGreaterThan(100, resultCount, $"{name}: The random inputs must contain valid domains");
+                foreach (var character in fullyQualifiedDomainName)
+                {
+                    var isAsciiLabelCharacter = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' || character == '_' || character == '.';
+                    var isUnicodeLabelCharacter = character > 127 && !char.IsWhiteSpace(character) && !char.IsControl(character) && ReplaceUnicodeLabelSeparators(character.ToString()) != ".";
+
+                    if (!isAsciiLabelCharacter && !isUnicodeLabelCharacter)
+                    {
+                        failures.Add($"{Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} contains \\u{(int)character:x4}");
+                        break;
+                    }
+                }
+
+                if (domainInfo.RegistrableDomain == null)
+                {
+                    if (domainInfo.TopLevelDomain != fullyQualifiedDomainName || domainInfo.Domain != null || domainInfo.Subdomain != null)
+                    {
+                        failures.Add($"{Describe(input)}: without registrable domain the FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} must be the TopLevelDomain {Describe(domainInfo.TopLevelDomain)}");
+                    }
+                }
+                else
+                {
+                    var expectedRegistrableDomain = $"{domainInfo.Domain}.{domainInfo.TopLevelDomain}";
+                    var expectedFullyQualifiedDomainName = domainInfo.Subdomain == null ? expectedRegistrableDomain : $"{domainInfo.Subdomain}.{expectedRegistrableDomain}";
+
+                    if (domainInfo.RegistrableDomain != expectedRegistrableDomain || fullyQualifiedDomainName != expectedFullyQualifiedDomainName || string.IsNullOrEmpty(domainInfo.Domain))
+                    {
+                        failures.Add($"{Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)}, RegistrableDomain {Describe(domainInfo.RegistrableDomain)}, TopLevelDomain {Describe(domainInfo.TopLevelDomain)} do not fit together");
+                    }
+
+                    //Parse and TryParse agree, TryParse only rejects in addition an url and a top level domain that is not part of the list
+                    var isPartOfList = domainInfo.TopLevelDomainRule.Name != "*";
+                    if (!hasScheme && isPartOfList && !_domainParser.TryParse(input, out _))
+                    {
+                        failures.Add($"{Describe(input)}: Parse returns {Describe(fullyQualifiedDomainName)} but TryParse fails");
+                    }
+                }
             }
+
+            Assert.IsGreaterThan(100, resultCount, "The random inputs must contain valid domains");
 
             Assert.IsEmpty(failures, $"{failures.Count} failures, the first are:{Environment.NewLine}{string.Join(Environment.NewLine, failures.GetRange(0, Math.Min(20, failures.Count)))}");
         }
