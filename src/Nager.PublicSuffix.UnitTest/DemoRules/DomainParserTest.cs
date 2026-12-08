@@ -111,11 +111,67 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
 
         [TestMethod]
         [DataRow("example")]
-        [DataRow("domain.example")]
-        [DataRow("unlisted.domain.example")]
         //Only a wildcard rule exists below ck, ck itself is not listed
         [DataRow("ck")]
-        public void Parse_NotListedTopLevelDomain_ReturnsNull(string domain)
+        public void Parse_OnlyNotListedTopLevelDomain_ReturnsNull(string domain)
+        {
+            var domainInfo = this._domainParser.Parse(domain);
+
+            Assert.IsNull(domainInfo);
+        }
+
+        /// <summary>
+        /// If no rule matches, the implicit rule <c>*</c> of the Public Suffix List algorithm prevails
+        /// </summary>
+        [TestMethod]
+        [DataRow("domain.example", "domain", "example", null)]
+        [DataRow("unlisted.domain.example", "domain", "example", "unlisted")]
+        [DataRow("ripe.86aa", "ripe", "86aa", null)]
+        public void Parse_NotListedTopLevelDomain_UsesDefaultRule(
+            string domain,
+            string expectedDomain,
+            string expectedTopLevelDomain,
+            string expectedSubdomain)
+        {
+            var domainInfo = this._domainParser.Parse(domain);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("*", domainInfo.TopLevelDomainRule.Name);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedDomain, domainInfo.Domain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual($"{expectedDomain}.{expectedTopLevelDomain}", domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedSubdomain, domainInfo.Subdomain);
+        }
+
+        [TestMethod]
+        [DataRow("192.168.1.2")]
+        [DataRow("127.0.0.1")]
+        [DataRow("[::1]")]
+        public void Parse_IpAddress_ReturnsNull(string ipAddress)
+        {
+            var domainInfo = this._domainParser.Parse(ipAddress);
+
+            Assert.IsNull(domainInfo);
+        }
+
+        [TestMethod]
+        [DataRow("http://192.168.1.2/")]
+        [DataRow("https://127.0.0.1:8443/path")]
+        [DataRow("http://[::1]/")]
+        public void Parse_UriWithIpAddress_ReturnsNull(string url)
+        {
+            var domainInfo = this._domainParser.Parse(new Uri(url));
+
+            Assert.IsNull(domainInfo);
+        }
+
+        [TestMethod]
+        [DataRow(".com")]
+        [DataRow(".ripe.net")]
+        [DataRow(".sub.ripe.net")]
+        [DataRow(".domain.example")]
+        public void Parse_LeadingDot_ReturnsNull(string domain)
         {
             var domainInfo = this._domainParser.Parse(domain);
 
@@ -135,10 +191,9 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
         }
 
         [TestMethod]
-        [DataRow(".ripe.net")]
         [DataRow("sub..ripe.net")]
         [DataRow("ripe..net")]
-        public void Parse_EmptyLabel_ThrowsParseException(string domain)
+        public void Parse_EmptyLabelInsideDomain_ThrowsParseException(string domain)
         {
             Assert.ThrowsExactly<ParseException>(() => this._domainParser.Parse(domain));
         }

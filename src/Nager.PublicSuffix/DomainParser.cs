@@ -52,6 +52,12 @@ namespace Nager.PublicSuffix
         /// <inheritdoc/>
         public DomainInfo? Parse(string fullyQualifiedDomainName)
         {
+            // A leading dot is an empty label, such a domain has no registrable domain
+            if (!string.IsNullOrEmpty(fullyQualifiedDomainName) && fullyQualifiedDomainName[0] == '.')
+            {
+                return null;
+            }
+
             var parts = this._domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(fullyQualifiedDomainName, out string? partlyNormalizedDomain);
             if (parts == null)
             {
@@ -104,6 +110,12 @@ namespace Nager.PublicSuffix
                 }
 
                 if (domainInfo.TopLevelDomainRule == null)
+                {
+                    return false;
+                }
+
+                // Only the implicit rule "*" matches, the top level domain is not part of the list
+                if (this.IsDefaultRule(domainInfo.TopLevelDomainRule))
                 {
                     return false;
                 }
@@ -209,12 +221,27 @@ namespace Nager.PublicSuffix
                 throw new ParseException($"Unknown domain {domain}");
             }
 
-            if (winningRule == domainDataStructure.TldRule)
+            // No rule of the list matches, the implicit rule "*" prevails and the last label is the public suffix
+            if (winningRule == domainDataStructure.TldRule && IsIpAddress(domain))
             {
                 return null;
             }
 
             return new DomainInfo(domain, winningRule);
+        }
+
+        private bool IsDefaultRule(TldRule tldRule)
+        {
+            var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
+
+            return ReferenceEquals(tldRule, domainDataStructure?.TldRule);
+        }
+
+        private static bool IsIpAddress(string domain)
+        {
+            var hostNameType = Uri.CheckHostName(domain);
+
+            return hostNameType == UriHostNameType.IPv4 || hostNameType == UriHostNameType.IPv6;
         }
 
         private void FindMatches(

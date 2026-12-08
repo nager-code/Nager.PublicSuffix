@@ -72,7 +72,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.blogspot.co.ke", "blogspot.co.ke")]
         [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.co.ke", "web.co.ke")]
         [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.blogspot.co.ke", "web.blogspot.co.ke")]
-        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.co.ke", null)]
+        //Without the ICANN rules ke is not listed, the implicit rule * prevails
+        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.co.ke", "co.ke")]
         public async Task BuildAsync_DivisionFilter_LoadsOnlyRulesOfDivision(
             TldRuleDivisionFilter tldRuleDivisionFilter,
             string domain,
