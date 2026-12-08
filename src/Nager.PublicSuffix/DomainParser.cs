@@ -39,8 +39,15 @@ namespace Nager.PublicSuffix
             }
 
             // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
-            var partlyNormalizedDomain = fullyQualifiedDomainName.Host.TrimEnd('.');
-            var normalizedHost = fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped).TrimEnd('.'); //Normalize punycode
+            // The Uri class splits the host at the label separators of IDNA but keeps them in the host
+            var partlyNormalizedDomain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName.Host));
+            var normalizedHost = DomainNormalizerHelper.RemoveTrailingDot(fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped)); //Normalize punycode
+
+            // The Uri class accepts characters in a host that are not valid in a label, for example a no-break space
+            if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(partlyNormalizedDomain))
+            {
+                return null;
+            }
 
             var parts = normalizedHost
                 .Split('.')
@@ -54,7 +61,7 @@ namespace Nager.PublicSuffix
         public DomainInfo? Parse(string fullyQualifiedDomainName)
         {
             // A leading dot is an empty label, such a domain has no registrable domain
-            if (!string.IsNullOrEmpty(fullyQualifiedDomainName) && fullyQualifiedDomainName[0] == '.')
+            if (!string.IsNullOrEmpty(fullyQualifiedDomainName) && DomainNormalizerHelper.IsLabelSeparator(fullyQualifiedDomainName[0]))
             {
                 return null;
             }
@@ -85,6 +92,9 @@ namespace Nager.PublicSuffix
             {
                 return false;
             }
+
+            // The checks with the Uri class do not handle the label separators of IDNA in the same way for every host
+            fullyQualifiedDomainName = DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName);
 
             if (Uri.TryCreate(fullyQualifiedDomainName, UriKind.Absolute, out _))
             {

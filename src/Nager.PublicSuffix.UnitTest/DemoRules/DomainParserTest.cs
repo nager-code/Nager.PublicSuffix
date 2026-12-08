@@ -200,6 +200,34 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
             Assert.AreSame(domainInfoOfString.TopLevelDomainRule, domainInfo.TopLevelDomainRule);
         }
 
+        //The Uri class splits the host at the label separators of IDNA (。 ． ｡), the result uses a full stop
+        [TestMethod]
+        [DataRow("https://www.test\u3002co.uk/path", "www.test.co.uk", "test.co.uk", "co.uk")]
+        [DataRow("https://www\uff0etest\uff61co\u3002uk", "www.test.co.uk", "test.co.uk", "co.uk")]
+        [DataRow("https://test.com\u3002/", "test.com", "test.com", "com")]
+        public void Parse_UriWithUnicodeLabelSeparator_ReturnsSameResultAsWithFullStop(
+            string url,
+            string expectedFullyQualifiedDomainName,
+            string expectedRegistrableDomain,
+            string expectedTopLevelDomain)
+        {
+            var domainInfo = this._domainParser.Parse(new Uri(url));
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+        }
+
+        [TestMethod]
+        public void Parse_UriWithInvalidCharacterInHost_ReturnsNull()
+        {
+            //No-break space
+            var domainInfo = this._domainParser.Parse(new Uri("https://te\u00a0st.com/"));
+
+            Assert.IsNull(domainInfo);
+        }
+
         [TestMethod]
         [DataRow("https://co.uk/path", "co.uk", "co.uk")]
         [DataRow("https://test.sch.uk", "test.sch.uk", "*.sch.uk")]

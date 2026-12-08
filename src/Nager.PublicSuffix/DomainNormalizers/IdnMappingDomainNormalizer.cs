@@ -1,5 +1,4 @@
-﻿using Nager.PublicSuffix.Extensions;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -12,6 +11,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
     /// <remarks>
     /// Accepts only a domain, the labels consist of letters, digits, hyphens, underscores and characters outside of ASCII (IDN).
     /// An url (<c>https://example.com</c>), a host with port or path, an email address or a wildcard is not a domain.
+    /// The label separators of IDNA (<c>。</c>, <c>．</c> and <c>｡</c>) are handled like a full stop.
     /// </remarks>
     public class IdnMappingDomainNormalizer : IDomainNormalizer
     {
@@ -27,38 +27,18 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 return null;
             }
 
-            domain = domain.TrimEnd('.');
+            domain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(domain));
 
-            if (string.IsNullOrEmpty(domain))
+            //A second trailing dot is an empty label
+            if (domain.Length == 0 || domain[domain.Length - 1] == '.')
             {
                 return null;
             }
 
             //Without this check a part of an url, a port or a whitespace becomes part of a label
-            for (var i = 0; i < domain.Length; i++)
+            if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(domain))
             {
-                var character = domain[i];
-                if (character == '.')
-                {
-                    continue;
-                }
-
-                if (char.IsSurrogate(character))
-                {
-                    //A surrogate is only valid as pair
-                    if (!char.IsHighSurrogate(character) || i + 1 == domain.Length || !char.IsLowSurrogate(domain[i + 1]))
-                    {
-                        return null;
-                    }
-
-                    i++;
-                    continue;
-                }
-
-                if (!character.IsValidLabelCharacter())
-                {
-                    return null;
-                }
+                return null;
             }
 
             partlyNormalizedDomain = domain.ToLowerInvariant();
