@@ -26,18 +26,36 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <summary>
         /// Set the DomainDataStructure with the parsed public suffix list rules
         /// </summary>
-        /// <param name="domainDataStructure"></param>
+        /// <param name="domainDataStructure">The root of the tree, it requires the rule <c>*</c> (<c>new DomainDataStructure("*", new TldRule("*"))</c>)</param>
+        /// <exception cref="ArgumentNullException"><paramref name="domainDataStructure"/> is null.</exception>
+        /// <exception cref="ArgumentException">The root has not the rule <c>*</c>, without this rule no domain can be parsed.</exception>
         protected void SetDomainDataStructure(DomainDataStructure domainDataStructure)
         {
-            this._domainDataStructure = domainDataStructure ?? throw new ArgumentNullException(nameof(domainDataStructure));
+            if (domainDataStructure == null)
+            {
+                throw new ArgumentNullException(nameof(domainDataStructure));
+            }
+
+            if (domainDataStructure.TldRule == null || domainDataStructure.TldRule.Name != "*")
+            {
+                throw new ArgumentException("The root of the DomainDataStructure requires the rule *, create it with new DomainDataStructure(\"*\", new TldRule(\"*\"))", nameof(domainDataStructure));
+            }
+
+            this._domainDataStructure = domainDataStructure;
         }
 
         /// <summary>
         /// Create a DomainDataStructure
         /// </summary>
         /// <param name="rules"></param>
+        /// <exception cref="ArgumentNullException"><paramref name="rules"/> is null.</exception>
         protected void CreateDomainDataStructure(IEnumerable<TldRule> rules)
         {
+            if (rules == null)
+            {
+                throw new ArgumentNullException(nameof(rules));
+            }
+
             var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
             domainDataStructure.AddRules(rules);
 

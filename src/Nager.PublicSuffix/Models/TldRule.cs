@@ -89,21 +89,23 @@ namespace Nager.PublicSuffix.Models
         /// </summary>
         private static void ValidateLabel(string ruleData, int start, int end, bool isLeftMostLabel)
         {
-            while (start < end && char.IsWhiteSpace(ruleData[start]))
+            //A label that consists only of whitespace is empty, every other whitespace is an invalid character
+            var isEmpty = true;
+            for (var i = start; i < end; i++)
             {
-                start++;
+                if (!char.IsWhiteSpace(ruleData[i]))
+                {
+                    isEmpty = false;
+                    break;
+                }
             }
 
-            while (end > start && char.IsWhiteSpace(ruleData[end - 1]))
-            {
-                end--;
-            }
-
-            var length = end - start;
-            if (length == 0)
+            if (isEmpty)
             {
                 throw new FormatException("Rule contains empty part");
             }
+
+            var length = end - start;
 
             var containsWildcard = false;
             for (var i = start; i < end; i++)
@@ -159,7 +161,8 @@ namespace Nager.PublicSuffix.Models
                 return false;
             }
 
-            return this.Name == other.Name;
+            //The exception rule !www.ck has the same name as a rule www.ck but is not the same rule
+            return this.Name == other.Name && this.Type == other.Type;
         }
 
         /// <inheritdoc />

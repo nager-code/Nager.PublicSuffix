@@ -41,6 +41,12 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("foo/bar.com", "Rule contains invalid character '/'")]
         [DataRow("foo:80", "Rule contains invalid character ':'")]
         [DataRow("co m", "Rule contains invalid character ' '")]
+        [DataRow(" com", "Rule contains invalid character ' '")]
+        [DataRow("com ", "Rule contains invalid character ' '")]
+        [DataRow("co .uk", "Rule contains invalid character ' '")]
+        [DataRow("co. uk", "Rule contains invalid character ' '")]
+        [DataRow("\tcom", "Rule contains invalid character '\t'")]
+        [DataRow(" ", "Rule contains empty part")]
         [DataRow("co\u3000m", "Rule contains invalid character '\u3000'")]
         //The exception marker is only valid as first character
         [DataRow("foo!bar", "Rule contains invalid character '!'")]
@@ -144,6 +150,15 @@ namespace Nager.PublicSuffix.UnitTest
 
             Assert.IsFalse(tldRule.Equals(new TldRule("uk")));
             Assert.IsFalse(tldRule.Equals(new TldRule("*.uk")));
+
+            //The exception rule has the same name but is not the same rule
+            var exceptionRule = new TldRule("!co.uk");
+            Assert.AreEqual(tldRule.Name, exceptionRule.Name);
+            Assert.IsFalse(tldRule.Equals(exceptionRule));
+            Assert.IsFalse(tldRule.Equals((object)exceptionRule));
+            Assert.IsFalse(exceptionRule.Equals(tldRule));
+            Assert.IsTrue(exceptionRule.Equals(new TldRule("!CO.UK")));
+            Assert.AreEqual(exceptionRule.GetHashCode(), new TldRule("!CO.UK").GetHashCode());
             Assert.IsFalse(tldRule.Equals((TldRule)null));
             Assert.IsFalse(tldRule.Equals((object)null));
             Assert.IsFalse(tldRule.Equals("co.uk"));

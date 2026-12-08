@@ -13,7 +13,9 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <summary>
         /// Static RuleProvider
         /// </summary>
-        /// <param name="domainDataStructure"></param>
+        /// <param name="domainDataStructure">The root of the tree, it requires the rule <c>*</c> (<c>new DomainDataStructure("*", new TldRule("*"))</c>)</param>
+        /// <exception cref="System.ArgumentNullException"><paramref name="domainDataStructure"/> is null.</exception>
+        /// <exception cref="System.ArgumentException">The root has not the rule <c>*</c>.</exception>
         public StaticRuleProvider(DomainDataStructure domainDataStructure)
         {
             base.SetDomainDataStructure(domainDataStructure);
@@ -23,6 +25,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// Static RuleProvider
         /// </summary>
         /// <param name="rules"></param>
+        /// <exception cref="System.ArgumentNullException"><paramref name="rules"/> is null.</exception>
         public StaticRuleProvider(IEnumerable<TldRule> rules)
         {
             base.CreateDomainDataStructure(rules);

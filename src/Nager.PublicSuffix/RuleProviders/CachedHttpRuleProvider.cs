@@ -41,6 +41,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="cacheProvider"></param>
         /// <param name="httpClient"></param>
         /// <param name="tldRuleDivisionFilter"></param>
+        /// <exception cref="ArgumentNullException"><paramref name="logger"/>, <paramref name="cacheProvider"/> or <paramref name="httpClient"/> is null.</exception>
         [ActivatorUtilitiesConstructor]
         public CachedHttpRuleProvider(
             ILogger<CachedHttpRuleProvider> logger,
@@ -49,9 +50,9 @@ namespace Nager.PublicSuffix.RuleProviders
             HttpClient httpClient,
             TldRuleDivisionFilter tldRuleDivisionFilter = TldRuleDivisionFilter.All)
         {
-            this._logger = logger;
-            this._cacheProvider = cacheProvider;
-            this._httpClient = httpClient;
+            this._logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            this._cacheProvider = cacheProvider ?? throw new ArgumentNullException(nameof(cacheProvider));
+            this._httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
 
             this._dataFileUrl = base.GetDataUrl(configuration);
             this._tldRuleDivisionFilter = base.GetTldRuleDivisionFilter(configuration, tldRuleDivisionFilter);
@@ -67,6 +68,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="configuration"></param>
         /// <param name="logger"></param>
         /// <param name="tldRuleDivisionFilter"></param>
+        /// <exception cref="ArgumentNullException"><paramref name="cacheProvider"/> or <paramref name="httpClient"/> is null.</exception>
         public CachedHttpRuleProvider(
             ICacheProvider cacheProvider,
             HttpClient httpClient,
@@ -74,8 +76,8 @@ namespace Nager.PublicSuffix.RuleProviders
             ILogger<CachedHttpRuleProvider>? logger = default,
             TldRuleDivisionFilter tldRuleDivisionFilter = TldRuleDivisionFilter.All)
         {
-            this._cacheProvider = cacheProvider;
-            this._httpClient = httpClient;
+            this._cacheProvider = cacheProvider ?? throw new ArgumentNullException(nameof(cacheProvider));
+            this._httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
             this._logger = logger ?? new NullLogger<CachedHttpRuleProvider>();
 
             this._dataFileUrl = base.GetDataUrl(configuration);
