@@ -48,7 +48,10 @@ namespace Nager.PublicSuffix
         /// Determines whether the specified <paramref name="fullyQualifiedDomainName"/> is valid.
         /// </summary>
         /// <param name="fullyQualifiedDomainName">The fully qualified domain name (FQDN) to check</param>
-        /// <remarks>A domain is only valid if its top level domain is part of the Public Suffix List.</remarks>
+        /// <remarks>
+        /// A domain is valid if <see cref="Parse(string)"/> returns a registrable domain for it and its top level domain is part of the Public Suffix List.
+        /// An url is not a domain, also if the domain normalizer accepts it.
+        /// </remarks>
         /// <returns><strong>True</strong> if the <paramref name="fullyQualifiedDomainName"/> is valid; otherwise, <strong>false</strong>.</returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         bool IsValidDomain(string fullyQualifiedDomainName);
@@ -58,7 +61,10 @@ namespace Nager.PublicSuffix
         /// </summary>
         /// <param name="fullyQualifiedDomainName">The fully qualified domain name (FQDN) to parse</param>
         /// <param name="domainInfo">When successful, contains details about the domain, such as the TopLevelDomain, Subdomain, and RegistrableDomain; otherwise, null.</param>
-        /// <remarks>Succeeds for the same domains as <see cref="IsValidDomain"/>, the top level domain must be part of the Public Suffix List.</remarks>
+        /// <remarks>
+        /// Succeeds if <see cref="Parse(string)"/> returns a registrable domain and the top level domain is part of the Public Suffix List,
+        /// these are the same domains as for <see cref="IsValidDomain"/>. An url is not a domain, also if the domain normalizer accepts it.
+        /// </remarks>
         /// <returns>True if the FQDN was successfully parsed; false if the TopLevelDomain is invalid or parsing fails.</returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         bool TryParse(string fullyQualifiedDomainName, [NotNullWhen(true)] out DomainInfo? domainInfo);
