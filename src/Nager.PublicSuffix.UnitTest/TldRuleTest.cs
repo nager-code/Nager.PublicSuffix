@@ -26,6 +26,13 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow(".com", "Rule contains empty part")]
         [DataRow("com.", "Rule contains empty part")]
         [DataRow("www..com", "Rule contains empty part")]
+        //A wildcard is only valid as left-most label
+        [DataRow("*.*.foo", "Wildcard is only allowed as left-most label")]
+        [DataRow("bar.*.foo", "Wildcard is only allowed as left-most label")]
+        [DataRow("a.b.web.*.foo", "Wildcard is only allowed as left-most label")]
+        [DataRow("foo.*", "Wildcard is only allowed as left-most label")]
+        [DataRow("!www.*.foo", "Wildcard is only allowed as left-most label")]
+        [DataRow("!*.foo", "Wildcard syntax not correct")]
         [DataRow("www. .com", "Rule contains empty part")]
         public void Constructor_InvalidRuleData_ThrowsFormatException(string ruleData, string expectedMessage)
         {
@@ -40,8 +47,9 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("COM", "com", TldRuleType.Normal, 1)]
         [DataRow("公司.cn", "公司.cn", TldRuleType.Normal, 2)]
         [DataRow("*.com", "*.com", TldRuleType.Wildcard, 2)]
-        [DataRow("*.*.foo", "*.*.foo", TldRuleType.Wildcard, 3)]
-        [DataRow("a.b.web.*.foo", "a.b.web.*.foo", TldRuleType.Wildcard, 5)]
+        [DataRow("*", "*", TldRuleType.Wildcard, 1)]
+        [DataRow("*.bar.foo", "*.bar.foo", TldRuleType.Wildcard, 3)]
+        [DataRow("*.公司.cn", "*.公司.cn", TldRuleType.Wildcard, 3)]
         //The exclamation mark is not part of the name and the left-most label is not part of the public suffix
         [DataRow("!com", "com", TldRuleType.WildcardException, 0)]
         [DataRow("!www.ck", "www.ck", TldRuleType.WildcardException, 1)]
@@ -74,7 +82,7 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow(TldRuleDivision.Unknown)]
         public void Constructor_WithDivision_SetsDivision(TldRuleDivision division)
         {
-            var tldRule = new TldRule("a.b.web.*.foo", division);
+            var tldRule = new TldRule("*.web.foo", division);
 
             Assert.AreEqual(division, tldRule.Division);
         }

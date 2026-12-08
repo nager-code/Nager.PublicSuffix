@@ -10,9 +10,6 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
     /// It shares no code with the library (no tree, only set lookups) and is used as oracle to verify
     /// the <see cref="DomainParser"/> against every rule of the Public Suffix List.
     /// </summary>
-    /// <remarks>
-    /// Only rules with a wildcard in the left-most label are supported, the Public Suffix List contains no other wildcard rules.
-    /// </remarks>
     internal sealed class ReferencePublicSuffixAlgorithm
     {
         private readonly HashSet<string> _normalRules = new HashSet<string>(StringComparer.Ordinal);
@@ -29,11 +26,7 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
                         this._normalRules.Add(rule.Name);
                         break;
                     case TldRuleType.Wildcard:
-                        if (!rule.Name.StartsWith("*.", StringComparison.Ordinal) || rule.Name.IndexOf('*', 1) != -1)
-                        {
-                            throw new NotSupportedException($"Only a wildcard in the left-most label is supported: {rule.Name}");
-                        }
-                        //Stored without the "*." prefix
+                        //A wildcard is always the left-most label, stored without the "*." prefix
                         this._wildcardRules.Add(rule.Name.Substring(2));
                         break;
                     case TldRuleType.WildcardException:

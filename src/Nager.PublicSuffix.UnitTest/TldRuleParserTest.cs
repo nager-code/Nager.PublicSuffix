@@ -93,6 +93,19 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         [TestMethod]
+        [DataRow("bar.*.foo")]
+        [DataRow("*.*.foo")]
+        public async Task ParseRules_WildcardNotLeftMost_ThrowsFormatException(string line)
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            Assert.ThrowsExactly<FormatException>(() => ruleParser.ParseRules(new[] { "com", line }).ToList());
+
+            using var reader = new StringReader($"com\n{line}\n");
+            await Assert.ThrowsExactlyAsync<FormatException>(() => ruleParser.ParseRulesAsync(reader, _ => { }));
+        }
+
+        [TestMethod]
         public void ParseRules_RuleWithTrailingWhitespace_IsTrimmed()
         {
             var lines = new string[] { "com ", "co.uk\t" };
