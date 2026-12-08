@@ -1,7 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
+using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest.RuleProviders
@@ -102,6 +104,65 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             this.SetAgeOfCacheFile(TimeSpan.FromMinutes(90));
             Assert.IsFalse(cacheProvider.IsCacheValid());
             Assert.IsNull(await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task GetReaderAsync_NoCacheFile_ReturnsNull()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            Assert.IsNull(await cacheProvider.GetReaderAsync());
+        }
+
+        [TestMethod]
+        public async Task GetReaderAsync_ExpiredCache_ReturnsReader()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com");
+
+            this.SetAgeOfCacheFile(TimeSpan.FromHours(25));
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+
+            //The expiration is only checked by IsCacheValid
+            using var reader = await cacheProvider.GetReaderAsync();
+            Assert.IsNotNull(reader);
+            Assert.AreEqual("com", await reader.ReadToEndAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_Reader_WritesCacheFile()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            //Larger than the internal buffer
+            var data = string.Join("\n", Enumerable.Range(0, 5000).Select(i => $"rule{i}.ελ"));
+
+            using (var source = new ChunkedStringReader(data, 1000))
+            {
+                await cacheProvider.SetAsync(source);
+            }
+
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.AreEqual(data, await cacheProvider.GetAsync());
+
+            using var reader = await cacheProvider.GetReaderAsync();
+            Assert.IsNotNull(reader);
+            Assert.AreEqual(data, await reader.ReadToEndAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_ReaderFails_ExistingCacheFileIsKept()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            using var source = new ChunkedStringReader(new string('x', 20000), 1000, failAtPosition: 10000);
+            await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync(source));
+
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+
+            //No temporary file is left
+            Assert.HasCount(1, Directory.GetFiles(this._cachePath));
         }
     }
 }

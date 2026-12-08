@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
@@ -35,6 +36,15 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
 
             return cacheProvider;
+        }
+
+        private static string CreateCachePath()
+        {
+            //Every test uses its own directory, the default cache file in the temp directory stays untouched
+            var cachePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(cachePath);
+
+            return cachePath;
         }
 
         [TestMethod]
@@ -170,6 +180,95 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.AreEqual("blogspot.com", domainParser.Parse("www.test.blogspot.com")?.RegistrableDomain);
         }
 
+        //The LocalFileSystemCacheProvider is a streaming cache, the download is written directly into the cache file
+        [TestMethod]
+        public async Task BuildAsync_StreamingCache_DownloadsRulesOnlyOnce()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
+                using var httpClient = new HttpClient(httpMessageHandler);
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider1 = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                Assert.IsTrue(await ruleProvider1.BuildAsync());
+                Assert.HasCount(1, httpMessageHandler.RequestUrls);
+                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+
+                var ruleProvider2 = new CachedHttpRuleProvider(cacheProvider, httpClient, tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);
+                Assert.IsTrue(await ruleProvider2.BuildAsync());
+                Assert.HasCount(1, httpMessageHandler.RequestUrls);
+
+                Assert.IsTrue(await ruleProvider2.BuildAsync(ignoreCache: true));
+                Assert.HasCount(2, httpMessageHandler.RequestUrls);
+
+                Assert.AreEqual("test.blogspot.com", new DomainParser(ruleProvider1).Parse("www.test.blogspot.com")?.RegistrableDomain);
+                Assert.AreEqual("blogspot.com", new DomainParser(ruleProvider2).Parse("www.test.blogspot.com")?.RegistrableDomain);
+
+                //Only the cache file is in the directory, no temporary files
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheWithoutTimeToLive_DownloadsRulesEveryTime()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
+                using var httpClient = new HttpClient(httpMessageHandler);
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath, cacheTimeToLive: TimeSpan.Zero);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                Assert.IsTrue(await ruleProvider.BuildAsync());
+                Assert.IsTrue(await ruleProvider.BuildAsync());
+                Assert.HasCount(2, httpMessageHandler.RequestUrls);
+                Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheDownloadFails_KeepsCacheAndRules()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var statusCode = HttpStatusCode.OK;
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(statusCode) { Content = new StringContent(RuleData) }));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                Assert.IsTrue(await ruleProvider.BuildAsync());
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                statusCode = HttpStatusCode.ServiceUnavailable;
+
+                Assert.IsFalse(await ruleProvider.BuildAsync(ignoreCache: true));
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
         /// <summary>
         /// Downloads the current list from publicsuffix.org, the only test that requires network access.<para />
         /// Can be excluded with <c>dotnet test --filter "TestCategory!=Integration"</c>
@@ -178,8 +277,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [TestCategory("Integration")]
         public async Task BuildAsync_OfficialDataUrl_DownloadsCurrentList()
         {
-            var cachePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(cachePath);
+            var cachePath = CreateCachePath();
 
             try
             {

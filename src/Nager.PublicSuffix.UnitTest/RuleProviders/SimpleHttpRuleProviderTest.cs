@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
+using System;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -104,6 +105,35 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var buildSuccessful = await ruleProvider.BuildAsync();
 
             Assert.IsFalse(buildSuccessful);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("// a response without a rule\n")]
+        public async Task BuildAsync_ResponseWithoutRule_KeepsExistingRules(string content)
+        {
+            var responseContent = RuleData;
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseContent) }));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            Assert.IsTrue(await ruleProvider.BuildAsync());
+            var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+            responseContent = content;
+
+            Assert.IsFalse(await ruleProvider.BuildAsync());
+            Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_InvalidRule_ThrowsFormatException()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent("com\nfoo..bar\n"));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            await Assert.ThrowsExactlyAsync<FormatException>(() => ruleProvider.BuildAsync());
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
     }

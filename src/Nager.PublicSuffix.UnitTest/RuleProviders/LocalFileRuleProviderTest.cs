@@ -2,6 +2,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -38,6 +39,30 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var ruleProvider = new LocalFileRuleProvider("file_does_not_exist.dat");
 
             await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => ruleProvider.BuildAsync());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_FileWithoutRule_BuildsEmptyDomainDataStructure()
+        {
+            var filePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}.dat");
+            File.WriteAllText(filePath, "// a file without a rule\n");
+
+            try
+            {
+                var ruleProvider = new LocalFileRuleProvider(filePath);
+
+                var buildSuccessful = await ruleProvider.BuildAsync();
+                Assert.IsTrue(buildSuccessful);
+
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                Assert.IsNotNull(domainDataStructure);
+                Assert.IsEmpty(domainDataStructure.Nested);
+            }
+            finally
+            {
+                File.Delete(filePath);
+            }
         }
 
         //blogspot.co.ke is a private rule, co.ke is an ICANN rule

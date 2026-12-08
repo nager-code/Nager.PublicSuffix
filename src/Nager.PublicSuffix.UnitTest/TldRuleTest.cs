@@ -25,6 +25,7 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow(".com", "Rule contains empty part")]
         [DataRow("com.", "Rule contains empty part")]
         [DataRow("www..com", "Rule contains empty part")]
+        [DataRow("www. .com", "Rule contains empty part")]
         public void Constructor_InvalidRuleData_ThrowsFormatException(string ruleData, string expectedMessage)
         {
             var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));

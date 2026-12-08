@@ -1,7 +1,13 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleParsers;
+using Nager.PublicSuffix.UnitTest.Helpers;
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest
 {
@@ -106,6 +112,113 @@ namespace Nager.PublicSuffix.UnitTest
             var tldRules = ruleParser.ParseRules(LinesWithDivisions).ToList();
 
             CollectionAssert.AreEqual(expectedRuleNames, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        public void ParseRules_WhitespaceLinesAndIndentedComments_AreIgnored()
+        {
+            var data = "com\r\n\r\n   \r\n  // indented comment\n\tuk \rco.uk";
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+            var tldRules = ruleParser.ParseRules(data).ToList();
+
+            CollectionAssert.AreEqual(new[] { "com", "uk", "co.uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(3)]
+        [DataRow(4096)]
+        public async Task ParseRulesAsync_ChunkedData_ReturnsSameRulesAsParseRules(int chunkSize)
+        {
+            var data = string.Join("\r\n", LinesWithDivisions) + "\r\n\r\n*.ck\r\n!www.ck";
+
+            foreach (var tldRuleDivisionFilter in new[] { TldRuleDivisionFilter.All, TldRuleDivisionFilter.ICANNOnly, TldRuleDivisionFilter.PrivateOnly })
+            {
+                var ruleParser = new TldRuleParser(tldRuleDivisionFilter);
+                var expectedRules = ruleParser.ParseRules(data).ToList();
+
+                var tldRules = new List<TldRule>();
+                using var reader = new ChunkedStringReader(data, chunkSize);
+                var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
+
+                Assert.AreEqual(expectedRules.Count, ruleCount);
+                AssertRulesAreEqual(expectedRules, tldRules);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(7)]
+        [DataRow(4096)]
+        [DataRow(100000)]
+        public async Task ParseRulesAsync_BundledSnapshot_ReturnsSameRulesAsParseRules(int chunkSize)
+        {
+            var data = File.ReadAllText(PublicSuffixListSnapshot.FilePath);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var tldRules = new List<TldRule>();
+            using var reader = new ChunkedStringReader(data, chunkSize);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
+
+            Assert.AreEqual(PublicSuffixListSnapshot.Rules.Count, ruleCount);
+            AssertRulesAreEqual(PublicSuffixListSnapshot.Rules, tldRules);
+        }
+
+        [TestMethod]
+        public async Task ParseRulesAsync_LineLongerThanBuffer_IsParsed()
+        {
+            var longComment = "// " + new string('x', 20000);
+            var longRule = new string('a', 10000) + ".com";
+            var data = $"com\n{longComment}\n{longRule}\nuk";
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var tldRules = new List<TldRule>();
+            using var reader = new StringReader(data);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
+
+            Assert.AreEqual(3, ruleCount);
+            CollectionAssert.AreEqual(new[] { "com", longRule, "uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        public async Task ParseRulesAsync_EmptyData_ReturnsNoRules()
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var tldRules = new List<TldRule>();
+            using var reader = new StringReader(string.Empty);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
+
+            Assert.AreEqual(0, ruleCount);
+            Assert.IsEmpty(tldRules);
+        }
+
+        [TestMethod]
+        public async Task ParseRulesAsync_Canceled_ThrowsOperationCanceledException()
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            using var reader = new ChunkedStringReader("com\nuk", 1);
+            await Assert.ThrowsAsync<OperationCanceledException>(
+                () => ruleParser.ParseRulesAsync(reader, _ => { }, cancellationTokenSource.Token));
+        }
+
+        private static void AssertRulesAreEqual(IReadOnlyList<TldRule> expectedRules, IReadOnlyList<TldRule> tldRules)
+        {
+            Assert.HasCount(expectedRules.Count, tldRules);
+
+            for (var i = 0; i < expectedRules.Count; i++)
+            {
+                Assert.AreEqual(expectedRules[i].Name, tldRules[i].Name);
+                Assert.AreEqual(expectedRules[i].Type, tldRules[i].Type);
+                Assert.AreEqual(expectedRules[i].LabelCount, tldRules[i].LabelCount);
+                Assert.AreEqual(expectedRules[i].Division, tldRules[i].Division);
+            }
         }
     }
 }
