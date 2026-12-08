@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 
 namespace Nager.PublicSuffix.DomainNormalizers
 {
@@ -58,10 +57,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 }
             }
 
-            return punycodeConvertedDomain
-                .Split('.')
-                .Reverse()
-                .ToList();
+            return DomainNormalizerHelper.SplitIntoLabelsInReverseOrder(punycodeConvertedDomain);
         }
     }
 }
