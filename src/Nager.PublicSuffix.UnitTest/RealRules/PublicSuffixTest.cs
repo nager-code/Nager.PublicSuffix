@@ -124,9 +124,43 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
 
             Assert.IsNotNull(domainInfo);
             Assert.IsNotNull(domainInfo.TopLevelDomainRule);
+            Assert.AreEqual(publicSuffix, domainInfo.TopLevelDomain);
+            Assert.AreEqual(publicSuffix, domainInfo.FullyQualifiedDomainName);
             Assert.IsNull(domainInfo.RegistrableDomain);
             Assert.IsNull(domainInfo.Domain);
             Assert.IsNull(domainInfo.Subdomain);
+
+            //A public suffix is not a valid domain
+            Assert.IsFalse(this._domainParser.IsValidDomain(publicSuffix));
+            Assert.IsFalse(this._domainParser.TryParse(publicSuffix, out _));
+        }
+
+        /// <summary>
+        /// A public suffix as input is filled like a domain: the top level domain is the public suffix in the notation
+        /// of the input, the name of the rule is only available via the rule
+        /// </summary>
+        [TestMethod]
+        [DataRow("co.uk", "co.uk", "co.uk")]
+        //Wildcard rule
+        [DataRow("essex.sch.uk", "essex.sch.uk", "*.sch.uk")]
+        [DataRow("test.kobe.jp", "test.kobe.jp", "*.kobe.jp")]
+        //The rule is in unicode notation, the input in unicode or punycode notation
+        [DataRow("公司.cn", "公司.cn", "公司.cn")]
+        [DataRow("xn--55qx5d.cn", "xn--55qx5d.cn", "公司.cn")]
+        //Private rule
+        [DataRow("s3.amazonaws.com", "s3.amazonaws.com", "s3.amazonaws.com")]
+        public void Parse_PublicSuffixOnly_UsesNotationOfTheDomain(
+            string publicSuffix,
+            string expectedTopLevelDomain,
+            string expectedRuleName)
+        {
+            var domainInfo = this._domainParser.Parse(publicSuffix);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRuleName, domainInfo.TopLevelDomainRule.Name);
+            Assert.IsNull(domainInfo.RegistrableDomain);
         }
 
         [TestMethod]
@@ -237,9 +271,22 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
             if (registrableDomainLabelCount == null)
             {
                 //The domain is a public suffix
-                return domainInfo.RegistrableDomain == null && domainInfo.Domain == null && domainInfo.Subdomain == null
-                    ? null
-                    : $"Expected no registrable domain but got {domainInfo.RegistrableDomain}";
+                if (domainInfo.RegistrableDomain != null || domainInfo.Domain != null || domainInfo.Subdomain != null)
+                {
+                    return $"Expected no registrable domain but got {domainInfo.RegistrableDomain}";
+                }
+
+                if (domainInfo.TopLevelDomain != domain)
+                {
+                    return $"Expected top level domain {domain} but got {domainInfo.TopLevelDomain}";
+                }
+
+                if (domainInfo.FullyQualifiedDomainName != domain)
+                {
+                    return $"Expected fully qualified domain name {domain} but got {domainInfo.FullyQualifiedDomainName}";
+                }
+
+                return null;
             }
 
             var labels = domain.Split('.');
