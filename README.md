@@ -4,7 +4,7 @@ With so many different endings for domain names, it's hard to know if they're va
 
 ## Features
 
-- High performance, a domain is parsed in about one microsecond ([benchmark](#performance))
+- High performance, a domain is parsed in less than one microsecond ([benchmark](#performance))
 - Follows the algorithm of the Public Suffix List and passes the official [test vectors](https://github.com/publicsuffix/list/blob/main/tests/test_psl.txt)
 - Loads the list from the web (with or without a cache), from a local file or from your own rules
 - Filter for the ICANN or the private part of the list
@@ -338,19 +338,19 @@ public class RuleUpdateService(IRuleProvider ruleProvider, ILogger<RuleUpdateSer
 
 ## Performance
 
-A domain is parsed in about one microsecond. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
+A domain is parsed in less than one microsecond, an internationalized domain name takes up to four microseconds with the default domain normalizer. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
 
 | Domain                          | `UriDomainNormalizer` (default) | `IdnMappingDomainNormalizer` |
 | ------------------------------- | ------------------------------: | ---------------------------: |
-| `example.com`                   |                1.1 μs / 1,376 B |             0.7 μs / 1,072 B |
-| `www.amazon.co.uk`              |                1.4 μs / 1,656 B |             0.8 μs / 1,328 B |
-| `www.city.kawasaki.jp`          |                1.8 μs / 1,800 B |             0.9 μs / 1,448 B |
-| `www.食狮.公司.cn`              |                4.0 μs / 1,920 B |             1.0 μs / 1,352 B |
-| `www.xn--85x722f.xn--55qx5d.cn` |                2.8 μs / 1,816 B |             1.8 μs / 1,432 B |
-| `sub.test.unlisted`             |                1.2 μs / 1,440 B |             0.7 μs / 1,112 B |
-| `sub..example.com` (invalid)    |                  0.2 μs / 280 B |               0.2 μs / 328 B |
+| `example.com`                   |                  0.7 μs / 584 B |               0.2 μs / 280 B |
+| `www.amazon.co.uk`              |                  0.8 μs / 768 B |               0.3 μs / 440 B |
+| `www.city.kawasaki.jp`          |                  0.9 μs / 808 B |               0.4 μs / 456 B |
+| `www.食狮.公司.cn`              |                3.6 μs / 1,032 B |               0.4 μs / 464 B |
+| `www.xn--85x722f.xn--55qx5d.cn` |                  1.9 μs / 912 B |               1.2 μs / 528 B |
+| `sub.test.unlisted`             |                  0.9 μs / 728 B |               0.3 μs / 400 B |
+| `sub..example.com` (invalid)    |                  0.3 μs / 248 B |               0.1 μs / 192 B |
 
-The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and 32 bytes more.
+The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and the same memory.
 
 Loading the list with 10,568 rules takes about 6 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
 
