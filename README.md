@@ -73,6 +73,18 @@ var domainParser = new DomainParser(ruleProvider);
 var isValid = domainParser.IsValidDomain("sub.test.co.uk");
 ```
 
+### Top level domains that are not part of the list
+`Parse` follows the algorithm of the Public Suffix List and passes the official [test vectors](https://github.com/publicsuffix/list/blob/main/tests/test_psl.txt). If no rule matches, the implicit rule `*` prevails and the last label is the top level domain. `IsValidDomain` and `TryParse` only accept top level domains that are part of the list.
+```cs
+var domainInfo = domainParser.Parse("sub.test.unlisted");
+//domainInfo.RegistrableDomain = "test.unlisted";
+//domainInfo.TopLevelDomain = "unlisted";
+//domainInfo.TopLevelDomainRule.Name = "*";
+
+var isValid = domainParser.IsValidDomain("sub.test.unlisted");
+//isValid = false;
+```
+
 ### asp.net Intergration
 ```cs
 // after -> var builder = WebApplication.CreateBuilder(args);

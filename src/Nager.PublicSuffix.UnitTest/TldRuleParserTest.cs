@@ -63,6 +63,48 @@ namespace Nager.PublicSuffix.UnitTest
                 tldRules.Select(tldRule => tldRule.Type).ToArray());
         }
 
+        /// <summary>
+        /// Format specification: "Each line is only read up to the first whitespace"
+        /// </summary>
+        [TestMethod]
+        [DataRow("com // comment", "com", TldRuleType.Normal)]
+        [DataRow("co.uk\tcomment", "co.uk", TldRuleType.Normal)]
+        [DataRow("co.uk and.more.text", "co.uk", TldRuleType.Normal)]
+        [DataRow("*.ck // wildcard", "*.ck", TldRuleType.Wildcard)]
+        [DataRow("!www.ck // exception", "www.ck", TldRuleType.WildcardException)]
+        [DataRow("  com  // indented", "com", TldRuleType.Normal)]
+        public async Task ParseRules_Line_IsOnlyReadUpToFirstWhitespace(string line, string expectedName, TldRuleType expectedType)
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var rulesOfLines = ruleParser.ParseRules(new[] { line }).ToList();
+            var rulesOfText = ruleParser.ParseRules($"{line}\nnet").ToList();
+
+            var rulesOfReader = new List<TldRule>();
+            using var reader = new StringReader($"{line}\nnet");
+            await ruleParser.ParseRulesAsync(reader, rulesOfReader.Add);
+
+            Assert.HasCount(1, rulesOfLines);
+            Assert.AreEqual(expectedName, rulesOfLines[0].Name);
+            Assert.AreEqual(expectedType, rulesOfLines[0].Type);
+
+            CollectionAssert.AreEqual(new[] { expectedName, "net" }, rulesOfText.Select(tldRule => tldRule.Name).ToArray());
+            CollectionAssert.AreEqual(new[] { expectedName, "net" }, rulesOfReader.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        [DataRow("bar.*.foo")]
+        [DataRow("*.*.foo")]
+        public async Task ParseRules_WildcardNotLeftMost_ThrowsFormatException(string line)
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            Assert.ThrowsExactly<FormatException>(() => ruleParser.ParseRules(new[] { "com", line }).ToList());
+
+            using var reader = new StringReader($"com\n{line}\n");
+            await Assert.ThrowsExactlyAsync<FormatException>(() => ruleParser.ParseRulesAsync(reader, _ => { }));
+        }
+
         [TestMethod]
         public void ParseRules_RuleWithTrailingWhitespace_IsTrimmed()
         {

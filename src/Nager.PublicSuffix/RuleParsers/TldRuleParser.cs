@@ -219,6 +219,16 @@ namespace Nager.PublicSuffix.RuleParsers
                 return null;
             }
 
+            //Each line is only read up to the first whitespace
+            for (var i = 0; i < line.Length; i++)
+            {
+                if (char.IsWhiteSpace(line[i]))
+                {
+                    line = line.Slice(0, i);
+                    break;
+                }
+            }
+
             //Only a line with a rule requires a string
             return new TldRule(line.ToString(), activeDivision);
         }

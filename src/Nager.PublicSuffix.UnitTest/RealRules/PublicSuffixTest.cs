@@ -1,6 +1,5 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.DomainNormalizers;
-using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Collections.Generic;
@@ -14,29 +13,6 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
     /// </summary>
     public abstract class PublicSuffixTest
     {
-        /// <summary>
-        /// Official test vectors with a leading dot, the reference returns <c>null</c>.<para />
-        /// The <see cref="DomainParser"/> is stricter and rejects the empty label with a <see cref="ParseException"/>.
-        /// </summary>
-        private static readonly string[] LeadingDotTestVectors =
-        [
-            ".com",
-            ".example",
-            ".example.com",
-            ".example.example"
-        ];
-
-        /// <summary>
-        /// Official test vectors with a top level domain that is not part of the list, the reference applies the implicit rule <c>*</c>.<para />
-        /// The <see cref="DomainParser"/> only accepts listed top level domains and returns <c>null</c>.
-        /// </summary>
-        private static readonly string[] UnlistedTopLevelDomainTestVectors =
-        [
-            "example.example",
-            "b.example.example",
-            "a.b.example.example"
-        ];
-
         private readonly DomainParser _domainParser;
 
         protected PublicSuffixTest()
@@ -58,36 +34,43 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
         [DynamicData(nameof(OfficialTestVectors))]
         public void OfficialTestVector(string domain, string expectedRegistrableDomain)
         {
-            if (LeadingDotTestVectors.Contains(domain))
-            {
-                Assert.IsNull(expectedRegistrableDomain);
-                Assert.ThrowsExactly<ParseException>(() => this._domainParser.Parse(domain));
-                return;
-            }
-
-            if (UnlistedTopLevelDomainTestVectors.Contains(domain))
-            {
-                Assert.IsNull(this._domainParser.Parse(domain));
-                return;
-            }
-
+            //Every vector must pass without an exception and without a special case
             var domainInfo = this._domainParser.Parse(domain);
 
             Assert.AreEqual(expectedRegistrableDomain, domainInfo?.RegistrableDomain);
         }
 
         [TestMethod]
-        public void OfficialTestVectors_ContainAllKnownDeviations()
+        public void OfficialTestVectors_AreLoaded()
         {
-            //Detects a typo in the deviation lists and deviations that are obsolete after an update of test_psl.txt
-            var domains = PublicSuffixTestVectors.Load().Select(vector => vector.domain).ToList();
+            //Protects against an empty or truncated test_psl.txt, the file has 78 vectors
+            var vectors = PublicSuffixTestVectors.Load().ToList();
 
-            Assert.IsNotEmpty(domains);
+            Assert.IsGreaterThan(77, vectors.Count);
+        }
 
-            foreach (var domain in LeadingDotTestVectors.Concat(UnlistedTopLevelDomainTestVectors))
-            {
-                CollectionAssert.Contains(domains, domain);
-            }
+        [TestMethod]
+        [DataRow("example.example", "example", "example", null)]
+        [DataRow("a.b.example.example", "example", "example", "a.b")]
+        [DataRow("www.nager.unlisted-tld", "unlisted-tld", "nager", "www")]
+        public void Parse_NotListedTopLevelDomain_UsesDefaultRule(
+            string domain,
+            string expectedTopLevelDomain,
+            string expectedDomain,
+            string expectedSubdomain)
+        {
+            var domainInfo = this._domainParser.Parse(domain);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("*", domainInfo.TopLevelDomainRule.Name);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedDomain, domainInfo.Domain);
+            Assert.AreEqual(expectedSubdomain, domainInfo.Subdomain);
+            Assert.AreEqual($"{expectedDomain}.{expectedTopLevelDomain}", domainInfo.RegistrableDomain);
+
+            //The domain can be split, but it is not valid because the top level domain is not part of the list
+            Assert.IsFalse(this._domainParser.IsValidDomain(domain));
+            Assert.IsFalse(this._domainParser.TryParse(domain, out _));
         }
 
         [TestMethod]

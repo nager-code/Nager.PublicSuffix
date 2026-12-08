@@ -30,8 +30,14 @@ namespace Nager.PublicSuffix.Models
         /// <summary>
         /// TldRule
         /// </summary>
+        /// <remarks>
+        /// A wildcard is only valid as the complete left-most label (<c>*.foo</c>),
+        /// <c>bar.*.foo</c>, <c>*.*.foo</c> and <c>*bar.foo</c> are not valid rules of the Public Suffix List.
+        /// </remarks>
         /// <param name="ruleData"></param>
         /// <param name="division"></param>
+        /// <exception cref="ArgumentException">The rule is empty</exception>
+        /// <exception cref="FormatException">The rule contains an empty label or a wildcard that is not valid</exception>
         public TldRule(string ruleData, TldRuleDivision division = TldRuleDivision.Unknown)
         {
             if (string.IsNullOrEmpty(ruleData))
@@ -50,7 +56,7 @@ namespace Nager.PublicSuffix.Models
                     continue;
                 }
 
-                ValidateLabel(ruleData, labelStart, i);
+                ValidateLabel(ruleData, labelStart, i, isLeftMostLabel: labelCount == 0);
 
                 labelCount++;
                 labelStart = i + 1;
@@ -59,19 +65,19 @@ namespace Nager.PublicSuffix.Models
             if (ruleData[0] == '!')
             {
                 this.Type = TldRuleType.WildcardException;
-                this.Name = ruleData.Substring(1).ToLower();
+                this.Name = ruleData.Substring(1).ToLowerInvariant();
                 this.LabelCount = labelCount - 1; //Left-most label is removed for Wildcard Exceptions
             }
             else if (ruleData.IndexOf('*') >= 0)
             {
                 this.Type = TldRuleType.Wildcard;
-                this.Name = ruleData.ToLower();
+                this.Name = ruleData.ToLowerInvariant();
                 this.LabelCount = labelCount;
             }
             else
             {
                 this.Type = TldRuleType.Normal;
-                this.Name = ruleData.ToLower();
+                this.Name = ruleData.ToLowerInvariant();
                 this.LabelCount = labelCount;
             }
         }
@@ -80,7 +86,7 @@ namespace Nager.PublicSuffix.Models
         /// Validates the label between <paramref name="start"/> (inclusive) and <paramref name="end"/> (exclusive)
         /// without allocating a string for it
         /// </summary>
-        private static void ValidateLabel(string ruleData, int start, int end)
+        private static void ValidateLabel(string ruleData, int start, int end, bool isLeftMostLabel)
         {
             while (start < end && char.IsWhiteSpace(ruleData[start]))
             {
@@ -98,9 +104,20 @@ namespace Nager.PublicSuffix.Models
                 throw new FormatException("Rule contains empty part");
             }
 
-            if (length > 1 && ruleData.IndexOf('*', start, length) >= 0)
+            if (ruleData.IndexOf('*', start, length) < 0)
+            {
+                return;
+            }
+
+            //A wildcard must replace a complete label
+            if (length > 1)
             {
                 throw new FormatException("Wildcard syntax not correct");
+            }
+
+            if (!isLeftMostLabel)
+            {
+                throw new FormatException("Wildcard is only allowed as left-most label");
             }
         }
 

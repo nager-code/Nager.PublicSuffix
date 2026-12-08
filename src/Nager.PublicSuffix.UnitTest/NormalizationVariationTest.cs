@@ -84,14 +84,15 @@ namespace Nager.PublicSuffix.UnitTest
             // For example "sub.-example.com" is valid but "double.sub.-example.com" is not.
 
             this.PerformParsingCheck("-example.com", "-example.com", "-example.com");
-            this.PerformParsingCheck("example.-com", null, null);
-            this.PerformParsingCheck("example.com-", null, null);
-            this.PerformParsingCheck("example.-com-", null, null);
+            // The top level domains -com, com- and -com- are not part of the list, the implicit rule * prevails
+            this.PerformParsingCheck("example.-com", "example.-com", "example.-com");
+            this.PerformParsingCheck("example.com-", "example.com-", "example.com-");
+            this.PerformParsingCheck("example.-com-", "example.-com-", "example.-com-");
 
             this.PerformParsingCheck("sub.-example.com", "-example.com", "-example.com");
-            this.PerformParsingCheck("sub.example.com-", null, null);
+            this.PerformParsingCheck("sub.example.com-", "example.com-", "example.com-");
 
-            this.PerformParsingCheck("double.sub.example.com-", null, null);
+            this.PerformParsingCheck("double.sub.example.com-", "example.com-", "example.com-");
         }
 
         [TestMethod]
