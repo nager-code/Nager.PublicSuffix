@@ -85,6 +85,18 @@ var isValid = domainParser.IsValidDomain("sub.test.unlisted");
 //isValid = false;
 ```
 
+### Public suffix as input
+
+A domain that is a public suffix itself has no registrable domain. `TopLevelDomain` contains the public suffix in the notation of the input, the matching rule is available via `TopLevelDomainRule`.
+
+```cs
+var domainInfo = domainParser.Parse("essex.sch.uk");
+//domainInfo.FullyQualifiedDomainName = "essex.sch.uk";
+//domainInfo.TopLevelDomain = "essex.sch.uk";
+//domainInfo.TopLevelDomainRule.Name = "*.sch.uk";
+//domainInfo.RegistrableDomain = null;
+```
+
 ### Invalid domains
 
 `Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters or an ip address. It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.

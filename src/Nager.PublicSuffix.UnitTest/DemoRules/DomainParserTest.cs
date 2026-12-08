@@ -125,20 +125,57 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(topLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(topLevelDomain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(topLevelDomain, domainInfo.TopLevelDomainRule.Name);
             Assert.IsNull(domainInfo.RegistrableDomain);
             Assert.IsNull(domainInfo.Domain);
             Assert.IsNull(domainInfo.Subdomain);
         }
 
         [TestMethod]
-        [DataRow("test.sch.uk")]
-        [DataRow("test.ck")]
-        public void Parse_OnlyWildcardTopLevelDomain_HasNoRegistrableDomain(string topLevelDomain)
+        [DataRow("test.sch.uk", "*.sch.uk")]
+        [DataRow("test.ck", "*.ck")]
+        public void Parse_OnlyWildcardTopLevelDomain_HasNoRegistrableDomain(string topLevelDomain, string expectedRuleName)
         {
             var domainInfo = this._domainParser.Parse(topLevelDomain);
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(TldRuleType.Wildcard, domainInfo.TopLevelDomainRule.Type);
+            Assert.AreEqual(expectedRuleName, domainInfo.TopLevelDomainRule.Name);
+
+            //The top level domain is the public suffix of the domain and not the name of the rule
+            Assert.AreEqual(topLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(topLevelDomain, domainInfo.FullyQualifiedDomainName);
+            Assert.IsNull(domainInfo.RegistrableDomain);
+            Assert.IsNull(domainInfo.Domain);
+            Assert.IsNull(domainInfo.Subdomain);
+        }
+
+        [TestMethod]
+        [DataRow("CO.UK", "co.uk")]
+        [DataRow("co.uk.", "co.uk")]
+        [DataRow("TEST.Sch.Uk", "test.sch.uk")]
+        public void Parse_OnlyTopLevelDomainNotNormalized_IsNormalizedLikeADomain(string topLevelDomain, string expectedTopLevelDomain)
+        {
+            var domainInfo = this._domainParser.Parse(topLevelDomain);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.FullyQualifiedDomainName);
+            Assert.IsNull(domainInfo.RegistrableDomain);
+        }
+
+        [TestMethod]
+        [DataRow("https://co.uk/path", "co.uk", "co.uk")]
+        [DataRow("https://test.sch.uk", "test.sch.uk", "*.sch.uk")]
+        public void Parse_UriWithOnlyTopLevelDomain_HasNoRegistrableDomain(string url, string expectedTopLevelDomain, string expectedRuleName)
+        {
+            var domainInfo = this._domainParser.Parse(new Uri(url));
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRuleName, domainInfo.TopLevelDomainRule.Name);
             Assert.IsNull(domainInfo.RegistrableDomain);
             Assert.IsNull(domainInfo.Domain);
             Assert.IsNull(domainInfo.Subdomain);

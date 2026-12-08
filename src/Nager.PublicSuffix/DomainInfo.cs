@@ -12,12 +12,17 @@ namespace Nager.PublicSuffix
         /// Domain Name without the TLD<para />
         /// e.g. microsoft, google
         /// </summary>
+        /// <remarks>Is null if the domain is a public suffix itself, e.g. <c>co.uk</c></remarks>
         public string? Domain { get; private set; }
 
         /// <summary>
-        /// The Top Level Domain (TLD)<para />
+        /// The Top Level Domain (TLD), the public suffix of the domain in the notation of the domain<para />
         /// e.g. com, net, de, co.uk
         /// </summary>
+        /// <remarks>
+        /// For a wildcard rule this is the public suffix of the domain and not the name of the rule,
+        /// e.g. <c>essex.sch.uk</c> for the rule <c>*.sch.uk</c>. The rule is available via <see cref="TopLevelDomainRule"/>.
+        /// </remarks>
         public string? TopLevelDomain { get; private set; }
 
         /// <summary>
@@ -30,6 +35,7 @@ namespace Nager.PublicSuffix
         /// The Registrable Domain<para />
         /// e.g. microsoft.com, amazon.co.uk, google.com
         /// </summary>
+        /// <remarks>Is null if the domain is a public suffix itself, e.g. <c>co.uk</c></remarks>
         public string? RegistrableDomain { get; private set; }
 
         /// <summary>
@@ -53,6 +59,7 @@ namespace Nager.PublicSuffix
         /// Domain Info
         /// </summary>
         /// <param name="tldRule"></param>
+        [System.Obsolete("Use the constructor with the fully qualified domain name, this constructor uses the name of the rule as top level domain")]
         public DomainInfo(
             TldRule tldRule)
         {
@@ -87,6 +94,11 @@ namespace Nager.PublicSuffix
 
             if (fullyQualifiedDomainName.Equals(topLevelDomain))
             {
+                //The domain is a public suffix itself, it has no registrable domain
+                this.TopLevelDomainRule = tldRule;
+                this.FullyQualifiedDomainName = fullyQualifiedDomainName;
+                this.TopLevelDomain = topLevelDomain;
+
                 return;
             }
 

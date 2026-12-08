@@ -166,7 +166,7 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            // Domain is TLD
+            // Domain is TLD, the domain info contains the domain as top level domain but no registrable domain
             if (parts.Count == winningRule.LabelCount)
             {
                 parts.Reverse();
@@ -181,14 +181,14 @@ namespace Nager.PublicSuffix
 
                     if (tld.EndsWith(winningRule.Name.Substring(1), StringComparison.Ordinal))
                     {
-                        return new DomainInfo(winningRule);
+                        return new DomainInfo(domain, winningRule);
                     }
                 }
                 else
                 {
                     if (tld.Equals(winningRule.Name))
                     {
-                        return new DomainInfo(winningRule);
+                        return new DomainInfo(domain, winningRule);
                     }
                 }
 
