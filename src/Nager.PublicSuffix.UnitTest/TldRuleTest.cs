@@ -34,6 +34,18 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("!www.*.foo", "Wildcard is only allowed as left-most label")]
         [DataRow("!*.foo", "Wildcard syntax not correct")]
         [DataRow("www. .com", "Rule contains empty part")]
+        //Characters that are not possible in a label, the data is not a public suffix list (html page, json)
+        [DataRow("<!DOCTYPE", "Rule contains invalid character '<'")]
+        [DataRow("<html>", "Rule contains invalid character '<'")]
+        [DataRow("{\"error\":\"x\"}", "Rule contains invalid character '{'")]
+        [DataRow("foo/bar.com", "Rule contains invalid character '/'")]
+        [DataRow("foo:80", "Rule contains invalid character ':'")]
+        [DataRow("co m", "Rule contains invalid character ' '")]
+        [DataRow("co\u3000m", "Rule contains invalid character '\u3000'")]
+        //The exception marker is only valid as first character
+        [DataRow("foo!bar", "Rule contains invalid character '!'")]
+        [DataRow("www.!ck", "Rule contains invalid character '!'")]
+        [DataRow("!!www.ck", "Rule contains invalid character '!'")]
         public void Constructor_InvalidRuleData_ThrowsFormatException(string ruleData, string expectedMessage)
         {
             var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));
@@ -46,6 +58,9 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("co.uk", "co.uk", TldRuleType.Normal, 2)]
         [DataRow("COM", "com", TldRuleType.Normal, 1)]
         [DataRow("公司.cn", "公司.cn", TldRuleType.Normal, 2)]
+        [DataRow("xn--55qx5d.cn", "xn--55qx5d.cn", TldRuleType.Normal, 2)]
+        [DataRow("foo-bar_1.com", "foo-bar_1.com", TldRuleType.Normal, 2)]
+        [DataRow("ไทย", "ไทย", TldRuleType.Normal, 1)]
         [DataRow("*.com", "*.com", TldRuleType.Wildcard, 2)]
         [DataRow("*", "*", TldRuleType.Wildcard, 1)]
         [DataRow("*.bar.foo", "*.bar.foo", TldRuleType.Wildcard, 3)]

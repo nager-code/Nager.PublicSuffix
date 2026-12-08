@@ -37,7 +37,7 @@ namespace Nager.PublicSuffix.Models
         /// <param name="ruleData"></param>
         /// <param name="division"></param>
         /// <exception cref="ArgumentException">The rule is empty</exception>
-        /// <exception cref="FormatException">The rule contains an empty label or a wildcard that is not valid</exception>
+        /// <exception cref="FormatException">The rule contains an empty label, an invalid character or a wildcard that is not valid</exception>
         public TldRule(string ruleData, TldRuleDivision division = TldRuleDivision.Unknown)
         {
             if (string.IsNullOrEmpty(ruleData))
@@ -104,7 +104,29 @@ namespace Nager.PublicSuffix.Models
                 throw new FormatException("Rule contains empty part");
             }
 
-            if (ruleData.IndexOf('*', start, length) < 0)
+            var containsWildcard = false;
+            for (var i = start; i < end; i++)
+            {
+                var character = ruleData[i];
+                if (character == '*')
+                {
+                    containsWildcard = true;
+                    continue;
+                }
+
+                //The exception marker is only valid as first character of the rule
+                if (character == '!' && i == 0)
+                {
+                    continue;
+                }
+
+                if (!IsValidLabelCharacter(character))
+                {
+                    throw new FormatException($"Rule contains invalid character '{character}'");
+                }
+            }
+
+            if (!containsWildcard)
             {
                 return;
             }
@@ -119,6 +141,24 @@ namespace Nager.PublicSuffix.Models
             {
                 throw new FormatException("Wildcard is only allowed as left-most label");
             }
+        }
+
+        /// <summary>
+        /// A label consists of letters, digits, hyphens and underscores, all characters outside of ASCII are accepted (IDN).
+        /// Other characters like <c>&lt;</c> or <c>{</c> show that the data is not a Public Suffix List, for example a html page.
+        /// </summary>
+        private static bool IsValidLabelCharacter(char character)
+        {
+            if (character > 127)
+            {
+                return !char.IsWhiteSpace(character) && !char.IsControl(character);
+            }
+
+            return (character >= 'a' && character <= 'z') ||
+                (character >= 'A' && character <= 'Z') ||
+                (character >= '0' && character <= '9') ||
+                character == '-' ||
+                character == '_';
         }
 
         /// <inheritdoc />
