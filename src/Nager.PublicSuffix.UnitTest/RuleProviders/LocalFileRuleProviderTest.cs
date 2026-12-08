@@ -142,8 +142,16 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow("ICANNOnly", "no-ip.co.uk")]
         [DataRow("PrivateOnly", "web.no-ip.co.uk")]
         [DataRow("All", "web.no-ip.co.uk")]
+        //The case of the value is ignored
+        [DataRow("icannonly", "no-ip.co.uk")]
+        [DataRow("ICANNONLY", "no-ip.co.uk")]
+        [DataRow("IcannOnly", "no-ip.co.uk")]
+        [DataRow(" ICANNOnly ", "no-ip.co.uk")]
+        [DataRow("privateonly", "web.no-ip.co.uk")]
+        [DataRow("all", "web.no-ip.co.uk")]
         //An unknown value falls back to all rules
         [DataRow("Unknown", "web.no-ip.co.uk")]
+        [DataRow("99", "web.no-ip.co.uk")]
         public async Task BuildAsync_DivisionFilterFromConfiguration_OverridesParameter(
             string configurationValue,
             string expectedRegistrableDomain)
