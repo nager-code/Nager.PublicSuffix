@@ -124,8 +124,6 @@ if (ruleProvider != null)
 // minimal api
 app.MapGet("/DomainInfo/{domain}", (string domain, IDomainParser domainParser) =>
 {
-    domain = HttpUtility.UrlEncode(domain);
-
     var domainInfo = domainParser.Parse(domain);
     return domainInfo;
 })
