@@ -47,9 +47,14 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
         /// </summary>
         public bool FailOnWrite { get; set; }
 
+        /// <summary>
+        /// The time to live of the stored data is over, the data is still available via <see cref="GetReaderAsync"/>
+        /// </summary>
+        public bool IsExpired { get; set; }
+
         public bool IsCacheValid()
         {
-            return this.Data != null;
+            return this.Data != null && !this.IsExpired;
         }
 
         public Task<string> GetAsync()

@@ -160,6 +160,8 @@ catch (RuleLoadException exception)
 
 The `CachedHttpRuleProvider` validates a download before it is stored in the cache, an error page of a proxy or an empty response never replaces the cached list.
 
+If the download fails and no rules are loaded yet (start of the application while the server is not available), the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning, `BuildAsync` does not throw in this case. With `ignoreCache: true` or with rules of a previous call the failure is always reported with a `RuleLoadException`.
+
 ### Use only ICANN Rules
 ```cs
 var ruleProvider = new SimpleHttpRuleProvider(tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);

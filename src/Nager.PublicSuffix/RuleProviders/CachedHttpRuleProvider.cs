@@ -89,11 +89,20 @@ namespace Nager.PublicSuffix.RuleProviders
         /// The downloaded data is validated before it is stored in the cache, data without a rule or with an invalid rule
         /// (for example a html error page) never replaces the content of the cache.
         /// If the content of a valid cache cannot be used, the data is downloaded again.
+        /// <para>
+        /// If the download fails and no rules are loaded yet, the expired data of the cache is used and a warning is logged,
+        /// an outdated list is better than no list. This requires a cache provider that returns its expired data
+        /// (<see cref="IStreamingCacheProvider.GetReaderAsync"/>, for example the <see cref="LocalFileSystemCacheProvider"/>).
+        /// The expired data is not used if <paramref name="ignoreCache"/> is <c>true</c> or if rules of a previous call are available,
+        /// in both cases the failure of the download is reported with a <see cref="RuleLoadException"/>.
+        /// </para>
         /// </remarks>
         public override async Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
+            var cacheIsUnusable = false;
+
             if (ignoreCache == false && this._cacheProvider.IsCacheValid())
             {
                 this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
@@ -103,6 +112,7 @@ namespace Nager.PublicSuffix.RuleProviders
                     return;
                 }
 
+                cacheIsUnusable = true;
                 this._logger.LogWarning($"{nameof(BuildAsync)} - The data of the cache cannot be used");
             }
 
@@ -117,17 +127,47 @@ namespace Nager.PublicSuffix.RuleProviders
                 //A cancellation by the caller is not a failure of the download
                 throw;
             }
-            catch (RuleLoadException exception)
+            catch (Exception exception)
             {
+                var useExpiredCache = ignoreCache == false && cacheIsUnusable == false && base.GetDomainDataStructure() == null;
+                if (useExpiredCache && await this.TryBuildFromExpiredCacheAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on download, the expired data of the cache is used");
+
+                    return;
+                }
+
                 this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
+                if (exception is RuleLoadException)
+                {
+                    throw;
+                }
+
+                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
+            }
+        }
+
+        /// <summary>
+        /// Build the rules with the expired data of the cache, after the download has failed
+        /// </summary>
+        /// <returns><c>false</c> if the cache has no usable data, the failure of the download is reported in this case</returns>
+        private async Task<bool> TryBuildFromExpiredCacheAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await this.TryBuildFromCacheAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
                 throw;
             }
             catch (Exception exception)
             {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                //A failure of the cache provider must not hide the failure of the download
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the expired cache");
 
-                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
+                return false;
             }
         }
 
