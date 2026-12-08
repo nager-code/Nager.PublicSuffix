@@ -22,7 +22,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var domainDataStructure = ruleProvider.GetDomainDataStructure();
 
             Assert.IsNotNull(domainDataStructure);
-            Assert.HasCount(1460, domainDataStructure.Nested);
+            //Number of top level domains of the bundled snapshot, update it together with public_suffix_list.dat
+            Assert.HasCount(1446, domainDataStructure.Nested);
         }
 
         [TestMethod]
@@ -65,15 +66,15 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             }
         }
 
-        //blogspot.co.ke is a private rule, co.ke is an ICANN rule
+        //no-ip.co.uk is a private rule, co.uk is an ICANN rule
         [TestMethod]
-        [DataRow(TldRuleDivisionFilter.All, "web.blogspot.co.ke", "web.blogspot.co.ke")]
-        [DataRow(TldRuleDivisionFilter.All, "web.co.ke", "web.co.ke")]
-        [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.blogspot.co.ke", "blogspot.co.ke")]
-        [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.co.ke", "web.co.ke")]
-        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.blogspot.co.ke", "web.blogspot.co.ke")]
-        //Without the ICANN rules ke is not listed, the implicit rule * prevails
-        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.co.ke", "co.ke")]
+        [DataRow(TldRuleDivisionFilter.All, "web.no-ip.co.uk", "web.no-ip.co.uk")]
+        [DataRow(TldRuleDivisionFilter.All, "web.co.uk", "web.co.uk")]
+        [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.no-ip.co.uk", "no-ip.co.uk")]
+        [DataRow(TldRuleDivisionFilter.ICANNOnly, "web.co.uk", "web.co.uk")]
+        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.no-ip.co.uk", "web.no-ip.co.uk")]
+        //Without the ICANN rules uk is not listed, the implicit rule * prevails
+        [DataRow(TldRuleDivisionFilter.PrivateOnly, "web.co.uk", "co.uk")]
         public async Task BuildAsync_DivisionFilter_LoadsOnlyRulesOfDivision(
             TldRuleDivisionFilter tldRuleDivisionFilter,
             string domain,
@@ -89,11 +90,11 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         }
 
         [TestMethod]
-        [DataRow("ICANNOnly", "blogspot.co.ke")]
-        [DataRow("PrivateOnly", "web.blogspot.co.ke")]
-        [DataRow("All", "web.blogspot.co.ke")]
+        [DataRow("ICANNOnly", "no-ip.co.uk")]
+        [DataRow("PrivateOnly", "web.no-ip.co.uk")]
+        [DataRow("All", "web.no-ip.co.uk")]
         //An unknown value falls back to all rules
-        [DataRow("Unknown", "web.blogspot.co.ke")]
+        [DataRow("Unknown", "web.no-ip.co.uk")]
         public async Task BuildAsync_DivisionFilterFromConfiguration_OverridesParameter(
             string configurationValue,
             string expectedRegistrableDomain)
@@ -104,7 +105,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync();
 
             var domainParser = new DomainParser(ruleProvider);
-            var domainInfo = domainParser.Parse("web.blogspot.co.ke");
+            var domainInfo = domainParser.Parse("web.no-ip.co.uk");
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
