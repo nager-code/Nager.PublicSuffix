@@ -762,6 +762,238 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             }
         }
 
+        private const string CacheFileName = "publicsuffixcache.dat";
+
+        private static StubHttpMessageHandler CreateFailingHttpMessageHandler(string failure)
+        {
+            return failure switch
+            {
+                "StatusCode" => StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable),
+                "Exception" => StubHttpMessageHandler.WithException(new HttpRequestException("No network")),
+                "ErrorPage" => StubHttpMessageHandler.WithContent("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>"),
+                "EmptyResponse" => StubHttpMessageHandler.WithContent(string.Empty),
+                _ => throw new ArgumentOutOfRangeException(nameof(failure))
+            };
+        }
+
+        private static void VerifyLog<T>(Mock<Microsoft.Extensions.Logging.ILogger<T>> logger, Microsoft.Extensions.Logging.LogLevel logLevel, string messagePart, Times times)
+        {
+            logger.Verify(x => x.Log(
+                logLevel,
+                It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString().Contains(messagePart)),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), times);
+        }
+
+        /// <summary>
+        /// The application starts with an expired cache while the server is not available, an outdated list is better than no list
+        /// </summary>
+        [TestMethod]
+        [DataRow("StatusCode")]
+        [DataRow("Exception")]
+        [DataRow("ErrorPage")]
+        [DataRow("EmptyResponse")]
+        public async Task BuildAsync_DownloadFailsAndCacheExpired_UsesExpiredCache(string failure)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(cachePath, CacheFileName), RuleData, this.TestContext.CancellationToken);
+
+                var httpMessageHandler = CreateFailingHttpMessageHandler(failure);
+                using var httpClient = new HttpClient(httpMessageHandler);
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath, cacheTimeToLive: TimeSpan.Zero);
+                var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+                Assert.IsFalse(cacheProvider.IsCacheValid());
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+                await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+                //The download was tried first
+                Assert.HasCount(1, httpMessageHandler.RequestUrls);
+
+                var domainParser = new DomainParser(ruleProvider);
+                Assert.AreEqual("test.blogspot.com", domainParser.Parse("www.test.blogspot.com")?.RegistrableDomain);
+                Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
+
+                //The failure is visible in the log, the cache is unchanged
+                VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Warning, "expired data of the cache is used", Times.Once());
+                VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Error, string.Empty, Times.Never());
+                Assert.AreEqual(RuleData, await File.ReadAllTextAsync(Path.Combine(cachePath, CacheFileName), this.TestContext.CancellationToken));
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsAndCacheExpired_NextCallDownloadsAgain()
+        {
+            var isServerAvailable = false;
+            var httpMessageHandler = new StubHttpMessageHandler(_ => isServerAvailable
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("com\nnew.com\n") }
+                : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(string.Empty) });
+            using var httpClient = new HttpClient(httpMessageHandler);
+
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            await cacheProvider.SetAsync(RuleData);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            var domainParser = new DomainParser(ruleProvider);
+
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+            Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
+            Assert.AreEqual("new.com", domainParser.Parse("test.new.com")?.RegistrableDomain);
+
+            //The cache is still expired, the next call asks the server again and replaces the outdated rules
+            isServerAvailable = true;
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+            Assert.HasCount(2, httpMessageHandler.RequestUrls);
+            Assert.AreEqual("test.new.com", domainParser.Parse("test.new.com")?.RegistrableDomain);
+            Assert.AreEqual("com\nnew.com\n", cacheProvider.Data);
+        }
+
+        /// <summary>
+        /// A cache provider without streaming can return its expired data too
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsAndCacheReturnsExpiredData_UsesExpiredCache()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = CreateCacheProvider(isCacheValid: false, cachedData: RuleData);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        /// <summary>
+        /// ignoreCache requests a current list, the expired cache is not used
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsAndCacheExpiredWithIgnoreCache_ThrowsRuleLoadException()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            await cacheProvider.SetAsync(RuleData);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+
+            Assert.Contains("StatusCode:503", exception.Message);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// With loaded rules the failure of a refresh is reported, the loaded rules are kept and not replaced by the cache
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsWithLoadedRulesAndCacheExpired_ThrowsRuleLoadException()
+        {
+            var isServerAvailable = true;
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => isServerAvailable
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(RuleData) }
+                : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(string.Empty) }));
+
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+            var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+            isServerAvailable = false;
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.Contains("StatusCode:503", exception.Message);
+            Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+            Assert.AreEqual(RuleData, cacheProvider.Data);
+            VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Error, "Failure on download", Times.Once());
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("// a cache without a rule")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_DownloadFailsAndExpiredCacheUnusable_ThrowsRuleLoadException(string cachedData)
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            if (cachedData != null)
+            {
+                await cacheProvider.SetAsync(cachedData);
+            }
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            //The failure of the download is reported, not the content of the cache
+            Assert.Contains("StatusCode:503", exception.Message);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A failure of the cache provider must not hide the failure of the download
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsAndExpiredCacheThrows_ThrowsRuleLoadExceptionOfDownload()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = new Mock<ICacheProvider>();
+            cacheProvider.Setup(x => x.IsCacheValid()).Returns(false);
+            cacheProvider.Setup(x => x.GetAsync()).ThrowsAsync(new InvalidOperationException("Cache is broken"));
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.Contains("StatusCode:503", exception.Message);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// The unusable data of a valid cache is not read a second time after the download has failed
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsAndValidCacheUnusable_ReadsCacheOnlyOnce()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = CreateCacheProvider(isCacheValid: true, cachedData: "<html>");
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            cacheProvider.Verify(x => x.GetAsync(), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_CanceledAndCacheExpired_ThrowsOperationCanceledException()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            await cacheProvider.SetAsync(RuleData);
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            await cancellationTokenSource.CancelAsync();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+            //A cancellation is not a failure of the download, the expired cache is not used
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
         [TestMethod]
         public void Constructor_WithoutCacheProviderOrHttpClient_ThrowsArgumentNullException()
         {

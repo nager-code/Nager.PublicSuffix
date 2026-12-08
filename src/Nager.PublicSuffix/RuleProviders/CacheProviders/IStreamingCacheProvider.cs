@@ -13,7 +13,10 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <summary>
         /// Get a reader for the data in the cache
         /// </summary>
-        /// <remarks>The expiration of the cache is not checked, use <see cref="ICacheProvider.IsCacheValid"/> for this</remarks>
+        /// <remarks>
+        /// The expiration of the cache is not checked, use <see cref="ICacheProvider.IsCacheValid"/> for this.
+        /// The <see cref="CachedHttpRuleProvider"/> uses the expired data if the download fails and no rules are loaded yet.
+        /// </remarks>
         /// <returns>Returns null if no data is in the cache</returns>
         Task<TextReader?> GetReaderAsync();
 
