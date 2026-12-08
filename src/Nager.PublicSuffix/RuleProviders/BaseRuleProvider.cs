@@ -124,6 +124,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// Returns the configured filter if <c>Nager:PublicSuffix:TldRuleDivisionFilter</c> is set and valid; 
         /// otherwise returns the provided default filter or <see cref="TldRuleDivisionFilter.All"/> if parsing fails.
         /// </returns>
+        /// <remarks>The case of the configured value is ignored, <c>icannonly</c> is the same as <c>ICANNOnly</c>.</remarks>
         protected TldRuleDivisionFilter GetTldRuleDivisionFilter(
             IConfiguration? configuration,
             TldRuleDivisionFilter tldRuleDivisionFilter)
@@ -136,7 +137,9 @@ namespace Nager.PublicSuffix.RuleProviders
             var tempTldRuleDivisionFilter = configuration["Nager:PublicSuffix:TldRuleDivisionFilter"];
             if (!string.IsNullOrEmpty(tempTldRuleDivisionFilter))
             {
-                if (!Enum.TryParse(tempTldRuleDivisionFilter, out tldRuleDivisionFilter))
+                //A number is only valid if it is the value of a filter
+                if (!Enum.TryParse(tempTldRuleDivisionFilter, ignoreCase: true, out tldRuleDivisionFilter) ||
+                    !Enum.IsDefined(typeof(TldRuleDivisionFilter), tldRuleDivisionFilter))
                 {
                     return TldRuleDivisionFilter.All;
                 }
