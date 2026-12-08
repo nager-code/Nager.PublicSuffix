@@ -118,6 +118,55 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
             Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+
+            //An url is not a valid domain
+            Assert.IsFalse(domainParser.IsValidDomain(domain));
+            Assert.IsFalse(domainParser.TryParse(domain, out var tryParseDomainInfo));
+            Assert.IsNull(tryParseDomainInfo);
+        }
+
+        /// <summary>
+        /// TryParse and IsValidDomain use only the domain normalizer, the <see cref="IdnMappingDomainNormalizer"/> does not apply
+        /// the rules of the Uri class (position of an underscore or hyphen)
+        /// </summary>
+        [TestMethod]
+        [DataRow("mail.dkim1._domainkey.example.com", "example.com")]
+        [DataRow("abc.def._ghi.example.co.uk", "example.co.uk")]
+        [DataRow("double.sub.-example.com", "-example.com")]
+        public void TryParse_DomainThatTheUriClassRejects_AgreesWithParse(string domain, string expectedRegistrableDomain)
+        {
+            var idnMappingDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer());
+
+            Assert.AreEqual(expectedRegistrableDomain, idnMappingDomainParser.Parse(domain)?.RegistrableDomain);
+            Assert.IsTrue(idnMappingDomainParser.IsValidDomain(domain));
+            Assert.IsTrue(idnMappingDomainParser.TryParse(domain, out var domainInfo));
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+
+            var uriDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
+
+            Assert.IsNull(uriDomainParser.Parse(domain));
+            Assert.IsFalse(uriDomainParser.IsValidDomain(domain));
+            Assert.IsFalse(uriDomainParser.TryParse(domain, out domainInfo));
+            Assert.IsNull(domainInfo);
+        }
+
+        [TestMethod]
+        public void TryParse_UpperCaseSharpS_AgreesWithParse()
+        {
+            //The Uri class converts the upper case sharp s (U+1E9E) to the lower case sharp s
+            const string domain = "FA\u1e9e.de";
+
+            foreach (var (name, domainParser) in CreateDomainParsers())
+            {
+                var domainInfo = domainParser.Parse(domain);
+
+                Assert.IsNotNull(domainInfo, name);
+                Assert.AreEqual("fa\u00df.de", domainInfo.RegistrableDomain, name);
+                Assert.IsTrue(domainParser.IsValidDomain(domain), name);
+                Assert.IsTrue(domainParser.TryParse(domain, out var tryParseDomainInfo), name);
+                Assert.AreEqual("fa\u00df.de", tryParseDomainInfo.RegistrableDomain, name);
+            }
         }
 
         /// <summary>
@@ -289,10 +338,9 @@ namespace Nager.PublicSuffix.UnitTest
                             failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)}, RegistrableDomain {Describe(domainInfo.RegistrableDomain)}, TopLevelDomain {Describe(domainInfo.TopLevelDomain)} do not fit together");
                         }
 
-                        //Parse and TryParse agree, TryParse only rejects in addition an url and a top level domain that is not part of the list.
-                        //With the IdnMappingDomainNormalizer TryParse is stricter, it applies also the rules of the Uri class (length of a label)
+                        //Parse and TryParse agree, TryParse only rejects in addition an url and a top level domain that is not part of the list
                         var isPartOfList = domainInfo.TopLevelDomainRule.Name != "*";
-                        if (name == nameof(UriDomainNormalizer) && !hasScheme && isPartOfList && !domainParser.TryParse(input, out _))
+                        if (!hasScheme && isPartOfList && !domainParser.TryParse(input, out _))
                         {
                             failures.Add($"{name} {Describe(input)}: Parse returns {Describe(fullyQualifiedDomainName)} but TryParse fails");
                         }

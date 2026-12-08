@@ -93,25 +93,9 @@ namespace Nager.PublicSuffix
                 return false;
             }
 
-            // The checks with the Uri class do not handle the label separators of IDNA in the same way for every host
-            fullyQualifiedDomainName = DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName);
-
-            if (Uri.TryCreate(fullyQualifiedDomainName, UriKind.Absolute, out _))
-            {
-                return false;
-            }
-
-            if (!Uri.TryCreate($"http://{fullyQualifiedDomainName}", UriKind.Absolute, out var uri))
-            {
-                return false;
-            }
-
-            if (!uri.DnsSafeHost.Equals(fullyQualifiedDomainName, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (fullyQualifiedDomainName[0] == '*')
+            // Only a domain is valid, an url is not a domain even if the domain normalizer accepts it.
+            // Everything else decides the domain normalizer, so TryParse and Parse always agree
+            if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName)))
             {
                 return false;
             }
