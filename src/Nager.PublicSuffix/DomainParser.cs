@@ -1,5 +1,4 @@
 ﻿using Nager.PublicSuffix.DomainNormalizers;
-using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using System;
@@ -33,6 +32,12 @@ namespace Nager.PublicSuffix
         /// <inheritdoc/>
         public DomainInfo? Parse(Uri fullyQualifiedDomainName)
         {
+            // Only an absolute uri has a host
+            if (fullyQualifiedDomainName == null || !fullyQualifiedDomainName.IsAbsoluteUri)
+            {
+                return null;
+            }
+
             var partlyNormalizedDomain = fullyQualifiedDomainName.Host;
             var normalizedHost = fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped); //Normalize punycode
 
@@ -100,37 +105,30 @@ namespace Nager.PublicSuffix
                 return false;
             }
 
-            try
-            {
-                var parsedDomainInfo = this.Parse(fullyQualifiedDomainName);
-                if (parsedDomainInfo == null)
-                {
-                    return false;
-                }
-
-                if (parsedDomainInfo.TopLevelDomainRule == null)
-                {
-                    return false;
-                }
-
-                // Only the implicit rule "*" matches, the top level domain is not part of the list
-                if (this.IsDefaultRule(parsedDomainInfo.TopLevelDomainRule))
-                {
-                    return false;
-                }
-
-                if (string.IsNullOrEmpty(parsedDomainInfo.Domain))
-                {
-                    return false;
-                }
-
-                domainInfo = parsedDomainInfo;
-                return true;
-            }
-            catch (ParseException)
+            var parsedDomainInfo = this.Parse(fullyQualifiedDomainName);
+            if (parsedDomainInfo == null)
             {
                 return false;
             }
+
+            if (parsedDomainInfo.TopLevelDomainRule == null)
+            {
+                return false;
+            }
+
+            // Only the implicit rule "*" matches, the top level domain is not part of the list
+            if (this.IsDefaultRule(parsedDomainInfo.TopLevelDomainRule))
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(parsedDomainInfo.Domain))
+            {
+                return false;
+            }
+
+            domainInfo = parsedDomainInfo;
+            return true;
         }
 
         private DomainInfo? GetDomainFromParts(
@@ -139,12 +137,13 @@ namespace Nager.PublicSuffix
         {
             if (domain == null)
             {
-                throw new ParseException("Invalid domain detected");
+                return null;
             }
 
+            // An empty label is not allowed, for example "sub..example.com"
             if (parts == null || parts.Count == 0 || parts.Any(x => x.Equals(string.Empty)))
             {
-                throw new ParseException("Invalid domain part detected");
+                return null;
             }
 
             var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
@@ -193,7 +192,7 @@ namespace Nager.PublicSuffix
                     }
                 }
 
-                throw new ParseException($"Unknown domain {domain}");
+                return null;
             }
 
             // No rule of the list matches, the implicit rule "*" prevails and the last label is the public suffix

@@ -18,7 +18,8 @@ namespace Nager.PublicSuffix
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
-        /// or null if there is no domain (empty, leading dot, ip address or only a top level domain that is not part of the list).
+        /// or null if there is no valid domain (empty, empty label, invalid characters, ip address or only a top level domain that is not part of the list).
+        /// An invalid domain never causes an exception.
         /// </returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         DomainInfo? Parse(string fullyQualifiedDomainName);
@@ -33,7 +34,7 @@ namespace Nager.PublicSuffix
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
-        /// or null if the host is an ip address or only a top level domain that is not part of the list.
+        /// or null if the uri has no host (null or relative uri), the host is an ip address or only a top level domain that is not part of the list.
         /// </returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         DomainInfo? Parse(Uri fullyQualifiedDomainName);

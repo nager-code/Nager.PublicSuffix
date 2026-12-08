@@ -12,7 +12,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
         /// </summary>
         /// <param name="domain"></param>
         /// <param name="partlyNormalizedDomain"></param>
-        /// <returns></returns>
+        /// <returns>The labels of the domain in reverse order, or null if the domain is invalid</returns>
         List<string>? PartlyNormalizeDomainAndExtractFullyNormalizedParts(string domain, out string? partlyNormalizedDomain);
     }
 }

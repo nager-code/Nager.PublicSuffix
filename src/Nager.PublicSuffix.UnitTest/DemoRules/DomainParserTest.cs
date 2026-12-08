@@ -1,5 +1,4 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using System;
 using System.Collections.Generic;
@@ -229,9 +228,22 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
         [TestMethod]
         [DataRow("sub..ripe.net")]
         [DataRow("ripe..net")]
-        public void Parse_EmptyLabelInsideDomain_ThrowsParseException(string domain)
+        [DataRow("sub...ripe.net")]
+        public void Parse_EmptyLabelInsideDomain_ReturnsNull(string domain)
         {
-            Assert.ThrowsExactly<ParseException>(() => this._domainParser.Parse(domain));
+            //An invalid domain gives null and no exception, like an empty label at the begin
+            var domainInfo = this._domainParser.Parse(domain);
+
+            Assert.IsNull(domainInfo);
+            Assert.IsFalse(this._domainParser.IsValidDomain(domain));
+        }
+
+        [TestMethod]
+        public void Parse_UriWithoutHost_ReturnsNull()
+        {
+            Assert.IsNull(this._domainParser.Parse((Uri)null));
+            Assert.IsNull(this._domainParser.Parse(new Uri("/path/only", UriKind.Relative)));
+            Assert.IsNull(this._domainParser.Parse(new Uri("file:///path/only")));
         }
 
         [TestMethod]

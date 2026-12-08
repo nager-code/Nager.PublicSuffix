@@ -34,7 +34,16 @@ namespace Nager.PublicSuffix.DomainNormalizers
             string punycodeConvertedDomain = partlyNormalizedDomain;
             if (partlyNormalizedDomain.Contains("xn--"))
             {
-                punycodeConvertedDomain = this._idnMapping.GetUnicode(partlyNormalizedDomain);
+                try
+                {
+                    punycodeConvertedDomain = this._idnMapping.GetUnicode(partlyNormalizedDomain);
+                }
+                catch (ArgumentException)
+                {
+                    //The domain contains invalid punycode
+                    partlyNormalizedDomain = null;
+                    return null;
+                }
             }
 
             return punycodeConvertedDomain

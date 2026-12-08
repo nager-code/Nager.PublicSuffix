@@ -68,3 +68,7 @@ var domainInfo = domainParser.Parse("sub.test.unlisted");
 var isValid = domainParser.IsValidDomain("sub.test.unlisted");
 //isValid = false;
 ```
+
+### Invalid domains
+
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters or an ip address. It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
