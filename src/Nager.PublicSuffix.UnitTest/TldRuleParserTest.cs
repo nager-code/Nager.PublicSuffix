@@ -14,50 +14,73 @@ namespace Nager.PublicSuffix.UnitTest
     [TestClass]
     public class TldRuleParserTest
     {
+        private static readonly string[] LinesWithDivisions =
+        [
+            "example.above",
+            "// ===BEGIN ICANN DOMAINS===",
+            "uk", "co.uk",
+            "// ===END ICANN DOMAINS===",
+            "example.between",
+            "// ===BEGIN PRIVATE DOMAINS===",
+            "blogspot.com", "no-ip.co.uk",
+            "// ===END PRIVATE DOMAINS===",
+            "example.after"
+        ];
+
         [TestMethod]
-        public void ParseValidData1()
+        public void ParseRules_Lines_ReturnsRulesInOrder()
         {
             var lines = new string[] { "com", "uk", "co.uk" };
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
             var tldRules = ruleParser.ParseRules(lines).ToList();
 
-            Assert.AreEqual("com", tldRules[0].Name);
-            Assert.AreEqual("uk", tldRules[1].Name);
-            Assert.AreEqual("co.uk", tldRules[2].Name);
+            CollectionAssert.AreEqual(new[] { "com", "uk", "co.uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
         }
 
         [TestMethod]
-        public void ParseValidData2()
+        public void ParseRules_CommentsAndEmptyLines_AreIgnored()
         {
-            var lines = new string[] { "com", "//this is a example comment", "uk", "co.uk" };
+            var lines = new string[] { "com", "//this is a example comment", "", "// uk : https://example.com", "uk", "co.uk" };
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
             var tldRules = ruleParser.ParseRules(lines).ToList();
 
-            Assert.AreEqual("com", tldRules[0].Name);
-            Assert.AreEqual("uk", tldRules[1].Name);
-            Assert.AreEqual("co.uk", tldRules[2].Name);
+            CollectionAssert.AreEqual(new[] { "com", "uk", "co.uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
         }
 
         [TestMethod]
-        public void ParseValidData3()
+        [DataRow("com\nuk\nco.uk\n\n// comment\n*.ck\n!www.ck\n")]
+        [DataRow("com\r\nuk\r\nco.uk\r\n\r\n// comment\r\n*.ck\r\n!www.ck\r\n")]
+        public void ParseRules_Text_SupportsUnixAndWindowsLineEndings(string data)
         {
-            var lines = new string[] 
-            {
-                "example.above",
-                "// ===BEGIN ICANN DOMAINS===",
-                "uk", "co.uk",
-                "// ===END ICANN DOMAINS===",
-                "example.between",
-                "// ===BEGIN PRIVATE DOMAINS===",
-                "blogspot.com","no-ip.co.uk",
-                "// ===END PRIVATE DOMAINS===",
-                "example.after"
-            };
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+            var tldRules = ruleParser.ParseRules(data).ToList();
+
+            CollectionAssert.AreEqual(new[] { "com", "uk", "co.uk", "*.ck", "www.ck" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+            CollectionAssert.AreEqual(
+                new[] { TldRuleType.Normal, TldRuleType.Normal, TldRuleType.Normal, TldRuleType.Wildcard, TldRuleType.WildcardException },
+                tldRules.Select(tldRule => tldRule.Type).ToArray());
+        }
+
+        [TestMethod]
+        public void ParseRules_RuleWithTrailingWhitespace_IsTrimmed()
+        {
+            var lines = new string[] { "com ", "co.uk\t" };
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
             var tldRules = ruleParser.ParseRules(lines).ToList();
+
+            CollectionAssert.AreEqual(new[] { "com", "co.uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        public void ParseRules_DivisionMarkers_SetDivisionOfRules()
+        {
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+            var tldRules = ruleParser.ParseRules(LinesWithDivisions).ToList();
+
+            Assert.HasCount(7, tldRules);
 
             Assert.AreEqual("example.above", tldRules[0].Name);
             Assert.AreEqual(TldRuleDivision.Unknown, tldRules[0].Division);
@@ -80,44 +103,44 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         [TestMethod]
-        public void ParseValidDataWithWhitespaceAndMixedNewlines()
+        [DataRow(TldRuleDivisionFilter.All, new[] { "example.above", "uk", "co.uk", "example.between", "blogspot.com", "no-ip.co.uk", "example.after" })]
+        [DataRow(TldRuleDivisionFilter.ICANNOnly, new[] { "example.above", "uk", "co.uk", "example.between", "example.after" })]
+        [DataRow(TldRuleDivisionFilter.PrivateOnly, new[] { "example.above", "example.between", "blogspot.com", "no-ip.co.uk", "example.after" })]
+        public void ParseRules_DivisionFilter_SkipsRulesOfOtherDivision(TldRuleDivisionFilter tldRuleDivisionFilter, string[] expectedRuleNames)
+        {
+            var ruleParser = new TldRuleParser(tldRuleDivisionFilter);
+            var tldRules = ruleParser.ParseRules(LinesWithDivisions).ToList();
+
+            CollectionAssert.AreEqual(expectedRuleNames, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        public void ParseRules_WhitespaceLinesAndIndentedComments_AreIgnored()
         {
             var data = "com\r\n\r\n   \r\n  // indented comment\n\tuk \rco.uk";
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
             var tldRules = ruleParser.ParseRules(data).ToList();
 
-            Assert.HasCount(3, tldRules);
-            Assert.AreEqual("com", tldRules[0].Name);
-            Assert.AreEqual("uk", tldRules[1].Name);
-            Assert.AreEqual("co.uk", tldRules[2].Name);
+            CollectionAssert.AreEqual(new[] { "com", "uk", "co.uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
         }
 
         [TestMethod]
         [DataRow(1)]
         [DataRow(3)]
         [DataRow(4096)]
-        public async Task ParseRulesAsync_ChunkedData_SameRulesAsStringParser(int chunkSize)
+        public async Task ParseRulesAsync_ChunkedData_ReturnsSameRulesAsParseRules(int chunkSize)
         {
-            var data = string.Join("\r\n",
-                "example.above",
-                "// ===BEGIN ICANN DOMAINS===",
-                "uk", "co.uk", "", "*.ck", "!www.ck",
-                "// ===END ICANN DOMAINS===",
-                "example.between",
-                "// ===BEGIN PRIVATE DOMAINS===",
-                "blogspot.com", "no-ip.co.uk",
-                "// ===END PRIVATE DOMAINS===",
-                "example.after");
+            var data = string.Join("\r\n", LinesWithDivisions) + "\r\n\r\n*.ck\r\n!www.ck";
 
-            foreach (var filter in new[] { TldRuleDivisionFilter.All, TldRuleDivisionFilter.ICANNOnly, TldRuleDivisionFilter.PrivateOnly })
+            foreach (var tldRuleDivisionFilter in new[] { TldRuleDivisionFilter.All, TldRuleDivisionFilter.ICANNOnly, TldRuleDivisionFilter.PrivateOnly })
             {
-                var ruleParser = new TldRuleParser(filter);
+                var ruleParser = new TldRuleParser(tldRuleDivisionFilter);
                 var expectedRules = ruleParser.ParseRules(data).ToList();
 
                 var tldRules = new List<TldRule>();
                 using var reader = new ChunkedStringReader(data, chunkSize);
-                var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add, TestContext.CancellationToken);
+                var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
 
                 Assert.AreEqual(expectedRules.Count, ruleCount);
                 AssertRulesAreEqual(expectedRules, tldRules);
@@ -128,24 +151,22 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow(7)]
         [DataRow(4096)]
         [DataRow(100000)]
-        public async Task ParseRulesAsync_PublicSuffixList_SameRulesAsStringParser(int chunkSize)
+        public async Task ParseRulesAsync_BundledSnapshot_ReturnsSameRulesAsParseRules(int chunkSize)
         {
-            var data = await File.ReadAllTextAsync("public_suffix_list.dat", TestContext.CancellationToken);
+            var data = File.ReadAllText(PublicSuffixListSnapshot.FilePath);
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
-            var expectedRules = ruleParser.ParseRules(data).ToList();
 
             var tldRules = new List<TldRule>();
             using var reader = new ChunkedStringReader(data, chunkSize);
-            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add, TestContext.CancellationToken);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
 
-            Assert.IsGreaterThan(9000, ruleCount);
-            Assert.AreEqual(expectedRules.Count, ruleCount);
-            AssertRulesAreEqual(expectedRules, tldRules);
+            Assert.AreEqual(PublicSuffixListSnapshot.Rules.Count, ruleCount);
+            AssertRulesAreEqual(PublicSuffixListSnapshot.Rules, tldRules);
         }
 
         [TestMethod]
-        public async Task ParseRulesAsync_LineLongerThanBuffer_RulesAreParsed()
+        public async Task ParseRulesAsync_LineLongerThanBuffer_IsParsed()
         {
             var longComment = "// " + new string('x', 20000);
             var longRule = new string('a', 10000) + ".com";
@@ -155,22 +176,20 @@ namespace Nager.PublicSuffix.UnitTest
 
             var tldRules = new List<TldRule>();
             using var reader = new StringReader(data);
-            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add, TestContext.CancellationToken);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
 
             Assert.AreEqual(3, ruleCount);
-            Assert.AreEqual("com", tldRules[0].Name);
-            Assert.AreEqual(longRule, tldRules[1].Name);
-            Assert.AreEqual("uk", tldRules[2].Name);
+            CollectionAssert.AreEqual(new[] { "com", longRule, "uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
         }
 
         [TestMethod]
-        public async Task ParseRulesAsync_EmptyData_NoRules()
+        public async Task ParseRulesAsync_EmptyData_ReturnsNoRules()
         {
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
 
             var tldRules = new List<TldRule>();
             using var reader = new StringReader(string.Empty);
-            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add, TestContext.CancellationToken);
+            var ruleCount = await ruleParser.ParseRulesAsync(reader, tldRules.Add);
 
             Assert.AreEqual(0, ruleCount);
             Assert.IsEmpty(tldRules);
@@ -189,9 +208,7 @@ namespace Nager.PublicSuffix.UnitTest
                 () => ruleParser.ParseRulesAsync(reader, _ => { }, cancellationTokenSource.Token));
         }
 
-        public TestContext TestContext { get; set; }
-
-        private static void AssertRulesAreEqual(List<TldRule> expectedRules, List<TldRule> tldRules)
+        private static void AssertRulesAreEqual(IReadOnlyList<TldRule> expectedRules, IReadOnlyList<TldRule> tldRules)
         {
             Assert.HasCount(expectedRules.Count, tldRules);
 

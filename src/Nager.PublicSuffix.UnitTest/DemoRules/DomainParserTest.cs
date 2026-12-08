@@ -1,338 +1,212 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
+using System;
 using System.Collections.Generic;
 
 namespace Nager.PublicSuffix.UnitTest.DemoRules
 {
+    /// <summary>
+    /// Tests of the <see cref="IDomainParser"/> with a small rule set that contains every rule type
+    /// </summary>
     public abstract class DomainParserTest
     {
+        private readonly IDomainParser _domainParser;
+
+        protected DomainParserTest()
+        {
+            var rules = new List<TldRule>
+            {
+                new TldRule("com"),
+                new TldRule("de"),
+                new TldRule("net"),
+                new TldRule("at"),
+                new TldRule("uk"),
+                new TldRule("co.uk"),
+                new TldRule("*.sch.uk"),
+                new TldRule("*.ck"),
+                new TldRule("!www.ck")
+            };
+
+            this._domainParser = this.GetDomainParser(rules);
+        }
+
         protected abstract IDomainParser GetDomainParser(List<TldRule> rules);
 
         [TestMethod]
-        public void Parse_ValidDomain1()
+        //Normal rules
+        [DataRow("test.com", "test", "com", null, "com")]
+        [DataRow("test.co.uk", "test", "co.uk", null, "co.uk")]
+        [DataRow("sub.test.co.uk", "test", "co.uk", "sub", "co.uk")]
+        [DataRow("a.b.test.co.uk", "test", "co.uk", "a.b", "co.uk")]
+        [DataRow("co.at", "co", "at", null, "at")]
+        //The parent of a wildcard rule is not a public suffix itself
+        [DataRow("sch.uk", "sch", "uk", null, "uk")]
+        //Wildcard rules
+        [DataRow("test1.test2.sch.uk", "test1", "test2.sch.uk", null, "*.sch.uk")]
+        [DataRow("sub.test1.test2.sch.uk", "test1", "test2.sch.uk", "sub", "*.sch.uk")]
+        [DataRow("sub.test.other.ck", "test", "other.ck", "sub", "*.ck")]
+        //Wildcard exception rules
+        [DataRow("www.ck", "www", "ck", null, "www.ck")]
+        [DataRow("sub.www.ck", "www", "ck", "sub", "www.ck")]
+        public void Parse_ValidDomain_ReturnsDomainInfo(
+            string domain,
+            string expectedDomain,
+            string expectedTopLevelDomain,
+            string expectedSubdomain,
+            string expectedRuleName)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com")
-            };
+            var domainInfo = this._domainParser.Parse(domain);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainName = domainParser.Parse("test.com");
-
-            Assert.AreEqual("test", domainName.Domain);
-            Assert.AreEqual("com", domainName.TopLevelDomain);
-            Assert.AreEqual("test.com", domainName.RegistrableDomain);
-            Assert.AreEqual(null, domainName.Subdomain);
-            Assert.AreEqual("com", domainName.TopLevelDomainRule.Name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedDomain, domainInfo.Domain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual($"{expectedDomain}.{expectedTopLevelDomain}", domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedSubdomain, domainInfo.Subdomain);
+            Assert.AreEqual(expectedRuleName, domainInfo.TopLevelDomainRule.Name);
         }
 
         [TestMethod]
-        public void Parse_ValidDomain2()
+        [DataRow("TEST.Com", "test.com")]
+        [DataRow("Sub.Test.CO.UK", "test.co.uk")]
+        [DataRow("test.com.", "test.com")]
+        [DataRow("sub.test.co.uk.", "test.co.uk")]
+        public void Parse_UpperCaseOrTrailingDot_IsNormalized(string domain, string expectedRegistrableDomain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("uk"),
-                new TldRule("co.uk")
-            };
+            var domainInfo = this._domainParser.Parse(domain);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainName = domainParser.Parse("test.co.uk");
-
-            Assert.AreEqual("test", domainName.Domain);
-            Assert.AreEqual("co.uk", domainName.TopLevelDomain);
-            Assert.AreEqual("test.co.uk", domainName.RegistrableDomain);
-            Assert.AreEqual(null, domainName.Subdomain);
-            Assert.AreEqual("co.uk", domainName.TopLevelDomainRule.Name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
         }
 
         [TestMethod]
-        public void Parse_ValidDomainWithSubdomain1()
+        [DataRow("com")]
+        [DataRow("uk")]
+        [DataRow("co.uk")]
+        public void Parse_OnlyTopLevelDomain_HasNoRegistrableDomain(string topLevelDomain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("uk"),
-                new TldRule("co.uk")
-            };
+            var domainInfo = this._domainParser.Parse(topLevelDomain);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainName = domainParser.Parse("sub.test.co.uk");
-
-            Assert.AreEqual("test", domainName.Domain);
-            Assert.AreEqual("co.uk", domainName.TopLevelDomain);
-            Assert.AreEqual("test.co.uk", domainName.RegistrableDomain);
-            Assert.AreEqual("sub", domainName.Subdomain);
-            Assert.AreEqual("co.uk", domainName.TopLevelDomainRule.Name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(topLevelDomain, domainInfo.TopLevelDomain);
+            Assert.IsNull(domainInfo.RegistrableDomain);
+            Assert.IsNull(domainInfo.Domain);
+            Assert.IsNull(domainInfo.Subdomain);
         }
 
         [TestMethod]
-        public void Parse_ValidDomainWithSubdomain2()
+        [DataRow("test.sch.uk")]
+        [DataRow("test.ck")]
+        public void Parse_OnlyWildcardTopLevelDomain_HasNoRegistrableDomain(string topLevelDomain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("uk"),
-                new TldRule("co.uk"),
-                new TldRule("*.sch.uk")
-            };
+            var domainInfo = this._domainParser.Parse(topLevelDomain);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainName = domainParser.Parse("sub.test1.test2.sch.uk");
-
-            Assert.AreEqual("test1", domainName.Domain);
-            Assert.AreEqual("test2.sch.uk", domainName.TopLevelDomain);
-            Assert.AreEqual("test1.test2.sch.uk", domainName.RegistrableDomain);
-            Assert.AreEqual("sub", domainName.Subdomain);
-            Assert.AreEqual("*.sch.uk", domainName.TopLevelDomainRule.Name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(TldRuleType.Wildcard, domainInfo.TopLevelDomainRule.Type);
+            Assert.IsNull(domainInfo.RegistrableDomain);
+            Assert.IsNull(domainInfo.Domain);
+            Assert.IsNull(domainInfo.Subdomain);
         }
 
         [TestMethod]
-        public void Parse_OnlyTopLevelDomain1()
+        [DataRow("example")]
+        [DataRow("domain.example")]
+        [DataRow("unlisted.domain.example")]
+        //Only a wildcard rule exists below ck, ck itself is not listed
+        [DataRow("ck")]
+        public void Parse_NotListedTopLevelDomain_ReturnsNull(string domain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("uk"),
-                new TldRule("co.uk")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainInfo = domainParser.Parse("co.uk");
-            Assert.AreEqual("co.uk", domainInfo.TopLevelDomain);
-            Assert.AreEqual(null, domainInfo.RegistrableDomain);
-        }
-
-        [TestMethod]
-        public void Parse_OnlyTopLevelDomain2()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainInfo = domainParser.Parse("com");
-            Assert.AreEqual("com", domainInfo.TopLevelDomain);
-            Assert.AreEqual(null, domainInfo.RegistrableDomain);
-        }
-
-        [TestMethod]
-        public void CheckDomainNameForNotListedTld()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("uk"),
-                new TldRule("co.uk")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var domainInfo = domainParser.Parse("unlisted.domain.example");
+            var domainInfo = this._domainParser.Parse(domain);
 
             Assert.IsNull(domainInfo);
         }
 
         [TestMethod]
-        public void IsValidDomain_ValidDomain1()
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow(" ")]
+        [DataRow(".")]
+        public void Parse_NoDomain_ReturnsNull(string domain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("at"),
-            };
+            var domainInfo = this._domainParser.Parse(domain);
 
-            var domainParser = this.GetDomainParser(rules);
+            Assert.IsNull(domainInfo);
+        }
 
-            var isValid = domainParser.IsValidDomain("nager.at");
+        [TestMethod]
+        [DataRow(".ripe.net")]
+        [DataRow("sub..ripe.net")]
+        [DataRow("ripe..net")]
+        public void Parse_EmptyLabel_ThrowsParseException(string domain)
+        {
+            Assert.ThrowsExactly<ParseException>(() => this._domainParser.Parse(domain));
+        }
+
+        [TestMethod]
+        [DataRow("https://sub.test.co.uk", "test.co.uk", "sub")]
+        [DataRow("https://sub.test.co.uk:8443/path?query=1#fragment", "test.co.uk", "sub")]
+        [DataRow("http://TEST.com/", "test.com", null)]
+        [DataRow("ftp://user@www.ck/file.txt", "www.ck", null)]
+        public void Parse_Uri_ReturnsDomainInfo(string url, string expectedRegistrableDomain, string expectedSubdomain)
+        {
+            var domainInfo = this._domainParser.Parse(new Uri(url));
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedSubdomain, domainInfo.Subdomain);
+        }
+
+        [TestMethod]
+        [DataRow("nager.at")]
+        [DataRow("ripe.net")]
+        [DataRow("sub.ripe.net")]
+        [DataRow("österreich.at")]
+        [DataRow("xn--sterreich-z7a.at")]
+        [DataRow("RIPE.NET")]
+        [DataRow("test.co.uk")]
+        [DataRow("test1.test2.sch.uk")]
+        [DataRow("www.ck")]
+        public void IsValidDomain_ValidDomain_ReturnsTrue(string domain)
+        {
+            var isValid = this._domainParser.IsValidDomain(domain);
 
             Assert.IsTrue(isValid);
         }
 
         [TestMethod]
-        public void IsValidDomain_ValidDomain2()
+        //No domain
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow(".")]
+        //An url is not a domain
+        [DataRow("http://ripe.net")]
+        [DataRow("https://ripe.net")]
+        [DataRow("ftp://ripe.net")]
+        [DataRow("ripe.net/path")]
+        [DataRow("ripe.net:443")]
+        [DataRow("test@ripe.net")]
+        //Invalid characters or empty labels
+        [DataRow("....ripe.net")]
+        [DataRow(".ripe.net")]
+        [DataRow("sub..ripe.net")]
+        [DataRow("ripe..net")]
+        [DataRow("*.ripe.net")]
+        [DataRow(" ripe.net")]
+        //An ip address is not a domain
+        [DataRow("192.168.1.2")]
+        [DataRow("[::1]")]
+        //Top level domain is missing or not listed
+        [DataRow("test")]
+        [DataRow("ripe.86aa")]
+        [DataRow("ripe.example")]
+        //Only a top level domain
+        [DataRow("net")]
+        [DataRow("co.uk")]
+        [DataRow("test.sch.uk")]
+        public void IsValidDomain_InvalidDomain_ReturnsFalse(string domain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("ripe.net");
-
-            Assert.IsTrue(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_ValidDomain3()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("at")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("österreich.at");
-
-            Assert.IsTrue(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithHttpScheme_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("http://ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithHttpsScheme_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("https://ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithUriScheme_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("ftp://ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithLeadingDots_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("....ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_SingleDot_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain(".");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithoutTopLevelDomain_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("test");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithWildcardCharacter_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("*.ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithLeadingWhitespace_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain(" ripe.net");
-
-            Assert.IsFalse(isValid);
-        }
-
-        [TestMethod]
-        public void IsValidDomain_WithEmailAddressInsteadOfDomain_ReturnsFalse()
-        {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
-
-            var domainParser = this.GetDomainParser(rules);
-
-            var isValid = domainParser.IsValidDomain("test@ripe.net");
+            var isValid = this._domainParser.IsValidDomain(domain);
 
             Assert.IsFalse(isValid);
         }
@@ -340,42 +214,26 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
         [TestMethod]
         public void TryParse_WithValidDomain_ReturnsDomainInfo()
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
+            var success = this._domainParser.TryParse("sub.ripe.net", out var domainInfo);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            if (domainParser.TryParse("ripe.net", out var domainInfo))
-            {
-                Assert.IsNotNull(domainInfo);
-                return;
-            }
-
-            Assert.Fail("Parse domain failure");
+            Assert.IsTrue(success);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("ripe.net", domainInfo.RegistrableDomain);
+            Assert.AreEqual("sub", domainInfo.Subdomain);
         }
 
         [TestMethod]
-        public void TryParse_WithInvalidDomain_ReturnsNull()
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("ripe.86aa")]
+        [DataRow("https://ripe.net")]
+        [DataRow(".ripe.net")]
+        [DataRow("net")]
+        public void TryParse_WithInvalidDomain_ReturnsFalse(string domain)
         {
-            var rules = new List<TldRule>
-            {
-                new TldRule("com"),
-                new TldRule("de"),
-                new TldRule("net")
-            };
+            var success = this._domainParser.TryParse(domain, out var domainInfo);
 
-            var domainParser = this.GetDomainParser(rules);
-
-            if (domainParser.TryParse("ripe.86aa", out var domainInfo))
-            {
-                Assert.Fail("Invalid domain parsed");
-                return;
-            }
-
+            Assert.IsFalse(success);
             Assert.IsNull(domainInfo);
         }
     }
