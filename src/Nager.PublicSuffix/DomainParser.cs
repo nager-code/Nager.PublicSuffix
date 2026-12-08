@@ -38,15 +38,19 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
-            // The Uri class splits the host at the label separators of IDNA but keeps them in the host
-            var partlyNormalizedDomain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName.Host));
-            if (partlyNormalizedDomain.Length > DomainNormalizerHelper.MaximumDomainLength)
+            // The Uri class changes a host with characters outside of ASCII, the host is read from the uri as it is written
+            if (!DomainNormalizerHelper.TryGetHost(fullyQualifiedDomainName, out var host))
             {
                 return null;
             }
 
-            var normalizedHost = DomainNormalizerHelper.RemoveTrailingDot(fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped)); //Normalize punycode
+            // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
+            // The Uri class splits the host at the label separators of IDNA but keeps them in the host
+            var partlyNormalizedDomain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(host));
+            if (partlyNormalizedDomain.Length > DomainNormalizerHelper.MaximumDomainLength)
+            {
+                return null;
+            }
 
             // The Uri class accepts characters in a host that are not valid in a label, for example a no-break space
             if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(partlyNormalizedDomain))
@@ -54,9 +58,13 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            var parts = DomainNormalizerHelper.SplitIntoLabelsInReverseOrder(normalizedHost);
+            // The host is converted to its canonical form with the mapping of IDNA, independent of the domain normalizer
+            if (!DomainNormalizerHelper.TryMapDomain(partlyNormalizedDomain, out var mappedDomain, out var parts))
+            {
+                return null;
+            }
 
-            return this.GetDomainFromParts(partlyNormalizedDomain, parts);
+            return this.GetDomainFromParts(mappedDomain, parts);
         }
 
         /// <inheritdoc/>

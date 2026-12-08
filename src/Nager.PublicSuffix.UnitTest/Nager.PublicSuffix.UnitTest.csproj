@@ -26,6 +26,10 @@
     <None Update="test_psl.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- The conformance tests of the Unicode Consortium, the project Nager.PublicSuffix.UnicodeDataGenerator updates them together with the tables -->
+    <None Update="UnicodeData\*.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

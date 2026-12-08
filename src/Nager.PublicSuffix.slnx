@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Nager.PublicSuffix.Benchmark/Nager.PublicSuffix.Benchmark.csproj" />
   <Project Path="Nager.PublicSuffix.TestConsole/Nager.PublicSuffix.TestConsole.csproj" />
+  <Project Path="Nager.PublicSuffix.UnicodeDataGenerator/Nager.PublicSuffix.UnicodeDataGenerator.csproj" />
   <Project Path="Nager.PublicSuffix.UnitTest/Nager.PublicSuffix.UnitTest.csproj" />
   <Project Path="Nager.PublicSuffix/Nager.PublicSuffix.csproj" />
 </Solution>
