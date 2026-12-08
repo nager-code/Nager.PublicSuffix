@@ -1,5 +1,4 @@
-﻿using Nager.PublicSuffix.Exceptions;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -35,9 +34,10 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 domain = $"https://{domain}";
             }
 
-            if (!Uri.TryCreate(domain, UriKind.RelativeOrAbsolute, out Uri? uri))
+            //The domain is invalid if it cannot be the host of an uri
+            if (!Uri.TryCreate(domain, UriKind.Absolute, out Uri? uri))
             {
-                throw new ParseException("Cannot parse domain to an uri");
+                return null;
             }
 
             partlyNormalizedDomain = uri.Host;

@@ -1,6 +1,5 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.DomainNormalizers;
-using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using System.Collections.Generic;
@@ -58,7 +57,7 @@ namespace Nager.PublicSuffix.UnitTest
             // def._ghi.jkl.com is valid but
             // abc.def._ghi.jkl.com is invalid.
             // It can't be correct that adding abc. in front of a valid domain makes it invalid
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("abc.def._ghi.jkl.com", null, "jkl.com"));
+            this.PerformParsingCheck("abc.def._ghi.jkl.com", null, "jkl.com");
         }
 
         [TestMethod]
@@ -68,7 +67,6 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         [TestMethod]
-        //[ExpectedException(typeof(ParseException))]
         public void SimpleNumberTest()
         {
             // Uri object transforms 12344 to 48.57 because 12345 = (48 * 256) + (57 * 1)
@@ -101,11 +99,12 @@ namespace Nager.PublicSuffix.UnitTest
             // Adding sub domains to these examples demonstrates how the Uri validation behaves in an unexpected way.
             // For example "sub.-example.com" is valid but "double.sub.-example.com" is not.
 
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("sub.example.-com", null, "example.-com"));
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("sub.example.-com-", null, "example.-com-"));
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("double.sub.-example.com", null, "-example.com"));
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("double.sub.example.-com", null, "example.-com"));
-            Assert.ThrowsExactly<ParseException>(() => this.PerformParsingCheck("double.sub.example.-com-", null, "example.-com-"));
+            // The Uri normalization treats these domains as invalid, the result is null
+            this.PerformParsingCheck("sub.example.-com", null, "example.-com");
+            this.PerformParsingCheck("sub.example.-com-", null, "example.-com-");
+            this.PerformParsingCheck("double.sub.-example.com", null, "-example.com");
+            this.PerformParsingCheck("double.sub.example.-com", null, "example.-com");
+            this.PerformParsingCheck("double.sub.example.-com-", null, "example.-com-");
         }
 
         private void PerformParsingCheck(string domain, string expectedRegistrableDomain_UriVersion, string expectedRegistrableDomain_IdnVersion)
