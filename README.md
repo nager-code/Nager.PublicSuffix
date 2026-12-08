@@ -74,7 +74,7 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 
 ### Download the List With a Cache
 
-The `CachedHttpRuleProvider` downloads the list only if the cache is empty or expired. The `LocalFileSystemCacheProvider` stores the list in the file `publicsuffixcache.dat` in the temp directory, it expires after one day. File name, directory and time to live can be changed via the constructor.
+The `CachedHttpRuleProvider` downloads the list only if the cache is empty or expired. The `LocalFileSystemCacheProvider` stores the list in the file `publicsuffixcache.dat`, it expires after one day. File name, directory and time to live can be changed via the constructor.
 
 ```cs
 var httpClient = new HttpClient();
@@ -86,6 +86,16 @@ await ruleProvider.BuildAsync();
 var domainParser = new DomainParser(ruleProvider);
 var domainInfo = domainParser.Parse("example.com");
 ```
+
+The default directory of the cache file is `Nager.PublicSuffix` in the local application data of the user, it is created with the first download.
+
+| Operating system | Default directory                                  |
+| ---------------- | -------------------------------------------------- |
+| Windows          | `%LOCALAPPDATA%\Nager.PublicSuffix`                |
+| Linux            | `~/.local/share/Nager.PublicSuffix`                |
+| macOS            | `~/Library/Application Support/Nager.PublicSuffix` |
+
+The cache file is trusted, everyone who can write it controls the rules of the `DomainParser`. A directory that you pass via `cachePath` must exist and should only be writable for the user of the application, do not use a directory that is shared with other users. If the directory is not writable, the rules are loaded anyway: a warning is logged and the list is downloaded with every call of `BuildAsync`.
 
 A download is validated before it is stored in the cache. An error page of a proxy or an empty response never replaces the cached list.
 
@@ -179,6 +189,12 @@ catch (RuleLoadException exception)
 
 If the download fails and no rules are loaded yet (start of the application while the server is not available), the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning, `BuildAsync` does not throw in this case. With `ignoreCache: true` or with rules of a previous call the failure is always reported with a `RuleLoadException`.
 
+The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete download and not only to the headers of the response. A download that is not completed within this time fails with a `RuleLoadException`, its `InnerException` is a `TimeoutException`.
+
+```cs
+var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+```
+
 ## Parse a Domain
 
 | Method          | Result                                                                                           |
@@ -227,7 +243,7 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 ### Invalid Domains
 
-`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, an ip address or a single label that is not part of the list (`localhost`). `TryParse` and `IsValidDomain` return `false`.
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, more than 253 characters, an ip address or a single label that is not part of the list (`localhost`). `TryParse` and `IsValidDomain` return `false`.
 
 The input of `Parse(string)` must be a domain. A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`.
 
@@ -373,8 +389,11 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
+| Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the local application data of the user |
 
 Replace the check of the return value with a `try`/`catch`, see [Handle a Failure on Loading the Rules](#handle-a-failure-on-loading-the-rules).
+
+The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is no longer used and can be deleted. Pass the directory via `cachePath` if the cache file must stay at its location, see [Download the List With a Cache](#download-the-list-with-a-cache).
 
 ### Parsing
 
@@ -385,6 +404,7 @@ Replace the check of the return value with a `try`/`catch`, see [Handle a Failur
 | `co.uk`, `essex.sch.uk` (public suffix)                | `FullyQualifiedDomainName` is `null`, `TopLevelDomain` is the name of the rule (`*.sch.uk`) | `FullyQualifiedDomainName` and `TopLevelDomain` are the input |
 | `example.com:80`, `example.com/path`, `user@example.com` | `DomainInfo` of `example.com`                | `null`                                                |
 | `example.com..`                                        | `DomainInfo` of `example.com`                  | `null`                                                |
+| A domain with more than 253 characters                 | `DomainInfo`                                   | `null`                                                |
 | `example。com`                                         | `DomainInfo` without values                    | `DomainInfo` of `example.com`                         |
 
 - `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.

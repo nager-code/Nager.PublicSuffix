@@ -38,7 +38,8 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 ### Analyze a Domain Using the Online Public Suffix List With a Cache
 
 The list is downloaded only if the cache is empty or expired.
-The `LocalFileSystemCacheProvider` stores the list in a file in the temp directory, it expires after one day.
+The `LocalFileSystemCacheProvider` stores the list in a file in the local application data of the user (directory `Nager.PublicSuffix`), it expires after one day.
+The directory can be changed via `cachePath`, it should only be writable for the user of the application.
 
 ```cs
 var httpClient = new HttpClient();
@@ -114,7 +115,7 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 ### Invalid Domains
 
-`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, an ip address or a single label that is not part of the list (`localhost`).
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, more than 253 characters, an ip address or a single label that is not part of the list (`localhost`).
 It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
 
 The input of `Parse(string)` must be a domain.
@@ -157,6 +158,7 @@ catch (RuleLoadException exception)
 ```
 
 If the download fails and no rules are loaded yet, the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning.
+The `Timeout` of the `HttpClient` applies to the complete download.
 
 ## More Information
 

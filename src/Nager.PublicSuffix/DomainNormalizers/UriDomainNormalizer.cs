@@ -37,6 +37,11 @@ namespace Nager.PublicSuffix.DomainNormalizers
             //We use Uri methods to normalize host (So Punycode is converted to UTF-8)
             if (!domain.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !domain.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
             {
+                if (domain.Length > DomainNormalizerHelper.MaximumDomainLength)
+                {
+                    return null;
+                }
+
                 //Without this check the Uri class extracts the host of an input like "user@example.com" or "example.com:80"
                 if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(domain))
                 {
@@ -56,6 +61,12 @@ namespace Nager.PublicSuffix.DomainNormalizers
             //The Uri class accepts characters in a host that are not valid in a label, for example a no-break space
             var host = DomainNormalizerHelper.RemoveTrailingDot(uri.Host);
             if (host.Length == 0 || host[host.Length - 1] == '.' || !DomainNormalizerHelper.ContainsOnlyLabelCharacters(host))
+            {
+                return null;
+            }
+
+            //An url can be longer than a domain, the limit applies to its host
+            if (host.Length > DomainNormalizerHelper.MaximumDomainLength)
             {
                 return null;
             }

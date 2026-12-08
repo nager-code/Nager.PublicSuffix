@@ -41,6 +41,11 @@ namespace Nager.PublicSuffix
             // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
             // The Uri class splits the host at the label separators of IDNA but keeps them in the host
             var partlyNormalizedDomain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(fullyQualifiedDomainName.Host));
+            if (partlyNormalizedDomain.Length > DomainNormalizerHelper.MaximumDomainLength)
+            {
+                return null;
+            }
+
             var normalizedHost = DomainNormalizerHelper.RemoveTrailingDot(fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped)); //Normalize punycode
 
             // The Uri class accepts characters in a host that are not valid in a label, for example a no-break space
@@ -86,6 +91,12 @@ namespace Nager.PublicSuffix
             domainInfo = null;
 
             if (string.IsNullOrEmpty(fullyQualifiedDomainName))
+            {
+                return false;
+            }
+
+            // A domain with a trailing dot has at most one character more than the maximum length
+            if (fullyQualifiedDomainName.Length > DomainNormalizerHelper.MaximumDomainLength + 1)
             {
                 return false;
             }

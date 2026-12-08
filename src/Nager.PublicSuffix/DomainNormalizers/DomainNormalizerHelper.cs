@@ -13,6 +13,15 @@ namespace Nager.PublicSuffix.DomainNormalizers
         private const char FullwidthFullStop = '\uff0e';
         private const char HalfwidthIdeographicFullStop = '\uff61';
 
+        /// <summary>
+        /// The maximum length of a domain without the trailing dot, a domain name of the DNS has at most 253 characters
+        /// </summary>
+        /// <remarks>
+        /// The limit protects against very long inputs, the time for the conversion of an internationalized domain name
+        /// grows faster than its length.
+        /// </remarks>
+        public const int MaximumDomainLength = 253;
+
         private static readonly char[] UnicodeLabelSeparators = [IdeographicFullStop, FullwidthFullStop, HalfwidthIdeographicFullStop];
 
         /// <summary>

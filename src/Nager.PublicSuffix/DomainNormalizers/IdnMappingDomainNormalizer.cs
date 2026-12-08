@@ -34,6 +34,11 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 return null;
             }
 
+            if (domain.Length > DomainNormalizerHelper.MaximumDomainLength)
+            {
+                return null;
+            }
+
             //Without this check a part of an url, a port or a whitespace becomes part of a label
             if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(domain))
             {

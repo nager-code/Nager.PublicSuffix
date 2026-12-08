@@ -7,6 +7,7 @@ using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -992,6 +993,145 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             //A cancellation is not a failure of the download, the expired cache is not used
             await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A server that sends the headers and the first rules but then nothing more
+        /// </summary>
+        private static StubHttpMessageHandler CreateStalledHttpMessageHandler(out StalledStream stalledStream)
+        {
+            var stream = new StalledStream(Encoding.UTF8.GetBytes("// ===BEGIN ICANN DOMAINS===\ncom\nuk\n"));
+            stalledStream = stream;
+
+            return new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) });
+        }
+
+        /// <summary>
+        /// The timeout of the HttpClient ends with the headers of the response, the rule provider applies it to the complete download
+        /// </summary>
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_DownloadStalls_ThrowsRuleLoadExceptionAfterTimeout()
+        {
+            using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out var stalledStream)) { Timeout = TimeSpan.FromMilliseconds(250) };
+            var cacheProvider = CreateCacheProvider(isCacheValid: false);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+
+            var stopwatch = Stopwatch.StartNew();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+            stopwatch.Stop();
+
+            //The cause must be visible without a logger
+            Assert.IsInstanceOfType<TimeoutException>(exception.InnerException);
+            Assert.Contains("timeout of the HttpClient (00:00:00.2500000)", exception.Message);
+            Assert.Contains(DefaultDataUrl, exception.Message);
+
+            Assert.IsGreaterThanOrEqualTo(200, stopwatch.ElapsedMilliseconds);
+            Assert.IsLessThan(30000, stopwatch.ElapsedMilliseconds);
+
+            Assert.IsTrue(stalledStream.IsDisposed);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_StreamingCacheDownloadStalls_ThrowsRuleLoadExceptionAfterTimeout()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out var stalledStream)) { Timeout = TimeSpan.FromMilliseconds(250) };
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                var stopwatch = Stopwatch.StartNew();
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken));
+                stopwatch.Stop();
+
+                Assert.IsInstanceOfType<TimeoutException>(exception.InnerException);
+                Assert.IsLessThan(30000, stopwatch.ElapsedMilliseconds);
+
+                //The connection is closed, neither the incomplete list nor a temporary file stays in the cache
+                Assert.IsTrue(stalledStream.IsDisposed);
+                Assert.IsNull(ruleProvider.GetDomainDataStructure());
+                Assert.IsEmpty(Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_DownloadStallsAndCacheExpired_UsesExpiredCache()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(cachePath, CacheFileName), RuleData, this.TestContext.CancellationToken);
+
+                using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out _)) { Timeout = TimeSpan.FromMilliseconds(250) };
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath, cacheTimeToLive: TimeSpan.Zero);
+                var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+                await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+                var domainParser = new DomainParser(ruleProvider);
+                Assert.AreEqual("test.blogspot.com", domainParser.Parse("www.test.blogspot.com")?.RegistrableDomain);
+                Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
+
+                VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Warning, "expired data of the cache is used", Times.Once());
+                Assert.AreEqual(RuleData, await File.ReadAllTextAsync(Path.Combine(cachePath, CacheFileName), this.TestContext.CancellationToken));
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        /// <summary>
+        /// A pending read does not observe the cancellation token, the cancellation must end it anyway
+        /// </summary>
+        [TestMethod]
+        [Timeout(60000)]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task BuildAsync_DownloadStallsAndCanceled_ThrowsOperationCanceledException(bool streamingCache)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                await File.WriteAllTextAsync(Path.Combine(cachePath, CacheFileName), RuleData, this.TestContext.CancellationToken);
+
+                using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out var stalledStream)) { Timeout = Timeout.InfiniteTimeSpan };
+                using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+
+                var cacheProvider = streamingCache
+                    ? new LocalFileSystemCacheProvider(cachePath: cachePath, cacheTimeToLive: TimeSpan.Zero)
+                    : CreateCacheProvider(isCacheValid: false, cachedData: RuleData).Object;
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                //A cancellation is not a failure of the download, the expired cache is not used
+                await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+
+                Assert.IsTrue(stalledStream.IsDisposed);
+                Assert.IsNull(ruleProvider.GetDomainDataStructure());
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
         }
 
         [TestMethod]
