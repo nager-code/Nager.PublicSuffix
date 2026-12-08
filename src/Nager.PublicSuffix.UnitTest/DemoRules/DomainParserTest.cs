@@ -165,6 +165,41 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
             Assert.IsNull(domainInfo.RegistrableDomain);
         }
 
+        //The trailing dot of a fully qualified domain name is not part of the domain
+        [TestMethod]
+        [DataRow("http://www.test.co.uk./path", "www.test.co.uk", "test.co.uk", "co.uk", "test", "www")]
+        [DataRow("https://test.com.", "test.com", "test.com", "com", "test", null)]
+        [DataRow("https://SUB.Test.Sch.UK.:8443/", "sub.test.sch.uk", "sub.test.sch.uk", "test.sch.uk", "sub", null)]
+        [DataRow("https://Test.Sch.UK./", "test.sch.uk", null, "test.sch.uk", null, null)]
+        [DataRow("https://co.uk./", "co.uk", null, "co.uk", null, null)]
+        [DataRow("https://sub.domain.example./", "sub.domain.example", "domain.example", "example", "domain", "sub")]
+        public void Parse_UriWithTrailingDot_ReturnsSameResultAsWithoutTrailingDot(
+            string url,
+            string expectedFullyQualifiedDomainName,
+            string expectedRegistrableDomain,
+            string expectedTopLevelDomain,
+            string expectedDomain,
+            string expectedSubdomain)
+        {
+            var domainInfo = this._domainParser.Parse(new Uri(url));
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedDomain, domainInfo.Domain);
+            Assert.AreEqual(expectedSubdomain, domainInfo.Subdomain);
+
+            //The string with the same host gives the same result
+            var domainInfoOfString = this._domainParser.Parse(new Uri(url).Host);
+
+            Assert.IsNotNull(domainInfoOfString);
+            Assert.AreEqual(domainInfoOfString.FullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(domainInfoOfString.RegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(domainInfoOfString.TopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreSame(domainInfoOfString.TopLevelDomainRule, domainInfo.TopLevelDomainRule);
+        }
+
         [TestMethod]
         [DataRow("https://co.uk/path", "co.uk", "co.uk")]
         [DataRow("https://test.sch.uk", "test.sch.uk", "*.sch.uk")]
