@@ -164,5 +164,28 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             //No temporary file is left
             Assert.HasCount(1, Directory.GetFiles(this._cachePath));
         }
+
+        [TestMethod]
+        public async Task GetReaderAsync_CacheDirectoryDoesNotExist_ReturnsNull()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: Path.Combine(this._cachePath, "missing"));
+
+            Assert.IsNull(await cacheProvider.GetReaderAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_Reader_CacheDirectoryDoesNotExist_ThrowsDirectoryNotFoundException()
+        {
+            var missingPath = Path.Combine(this._cachePath, "missing");
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: missingPath);
+
+            //The temporary file cannot be created and its cleanup fails too, the exception reaches the caller
+            using var source = new StringReader("com\nco.uk");
+            await Assert.ThrowsExactlyAsync<DirectoryNotFoundException>(() => cacheProvider.SetAsync(source));
+
+            //The cache provider does not create the directory
+            Assert.IsFalse(Directory.Exists(missingPath));
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+        }
     }
 }

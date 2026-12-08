@@ -2,13 +2,17 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleParsers;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,6 +22,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
     public class CachedHttpRuleProviderTest
     {
         private const string DefaultDataUrl = "https://publicsuffix.org/list/public_suffix_list.dat";
+
+        //The connection is lost in the middle of the list, the data up to this position contains complete rules
+        private const int ConnectionLostPosition = 64 * 1024;
 
         public TestContext TestContext { get; set; }
 
@@ -457,6 +464,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(ReadMode.ReadLine)]
         [DataRow(ReadMode.SingleCharacter)]
         [DataRow(ReadMode.PeekAndRead)]
+        [DataRow(ReadMode.PeekAndBlock)]
+        [DataRow(ReadMode.PeekAndMemoryBlock)]
+        [DataRow(ReadMode.PeekAndSynchronousBlock)]
         [DataRow(ReadMode.SmallBlocks)]
         [DataRow(ReadMode.SynchronousBlocks)]
         [DataRow(ReadMode.OnlyFirstBlock)]
@@ -485,6 +495,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(ReadMode.SingleCharacter, "// a response without a rule")]
         [DataRow(ReadMode.PeekAndRead, "")]
         [DataRow(ReadMode.PeekAndRead, "com\nfoo..bar")]
+        [DataRow(ReadMode.PeekAndBlock, "")]
+        [DataRow(ReadMode.PeekAndMemoryBlock, "com\nfoo..bar\n")]
+        [DataRow(ReadMode.PeekAndSynchronousBlock, "// a response without a rule")]
         [DataRow(ReadMode.SmallBlocks, "com\nfoo..bar\n")]
         [DataRow(ReadMode.SynchronousBlocks, "{\"error\":\"not found\"}")]
         [DataRow(ReadMode.OnlyFirstBlock, "com\nco.uk\nfoo..bar\n")]
@@ -541,6 +554,182 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             {
                 Directory.Delete(cachePath, recursive: true);
             }
+        }
+
+        //A connection that is lost during the download is not a failure of the cache, the rules up to that position are incomplete
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheConnectionLost_KeepsCacheAndRules()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var ruleData = await File.ReadAllBytesAsync(PublicSuffixListSnapshot.FilePath, this.TestContext.CancellationToken);
+                var connectionLost = false;
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = connectionLost
+                        ? new StreamContent(new InterruptedStream(ruleData, ConnectionLostPosition))
+                        : new StringContent(RuleData)
+                }));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                connectionLost = true;
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+                Assert.IsInstanceOfType<IOException>(exception.InnerException);
+
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(ReadMode.ReadToEnd)]
+        [DataRow(ReadMode.ReadLine)]
+        [DataRow(ReadMode.SingleCharacter)]
+        [DataRow(ReadMode.PeekAndRead)]
+        [DataRow(ReadMode.PeekAndBlock)]
+        [DataRow(ReadMode.PeekAndMemoryBlock)]
+        [DataRow(ReadMode.PeekAndSynchronousBlock)]
+        [DataRow(ReadMode.SmallBlocks)]
+        [DataRow(ReadMode.SynchronousBlocks)]
+        [DataRow(ReadMode.OnlyFirstBlock)]
+        [DataRow(ReadMode.Nothing)]
+        public async Task BuildAsync_CustomStreamingCacheConnectionLost_IsNotStoredInCache(ReadMode readMode)
+        {
+            var ruleData = await File.ReadAllBytesAsync(PublicSuffixListSnapshot.FilePath, this.TestContext.CancellationToken);
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new InterruptedStream(ruleData, ConnectionLostPosition))
+            }));
+            var cacheProvider = new InMemoryStreamingCacheProvider(readMode);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken));
+            Assert.IsInstanceOfType<IOException>(exception.InnerException);
+
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+
+            if (readMode != ReadMode.OnlyFirstBlock && readMode != ReadMode.Nothing)
+            {
+                //The cache provider received the exception instead of the end of the data
+                Assert.IsNull(cacheProvider.Data);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("com\nuk\nco.uk\nfoo.test")]
+        [DataRow("com\r\nuk\r\nco.uk\r\nfoo.test")]
+        public async Task BuildAsync_StreamingCacheLastRuleWithoutLineBreak_LoadsRule(string ruleData)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+
+                Assert.AreEqual(ruleData, await cacheProvider.GetAsync());
+                Assert.AreEqual("example.foo.test", new DomainParser(ruleProvider).Parse("www.example.foo.test")?.RegistrableDomain);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        //Lines that are longer than a chunk of the download are put together from several chunks
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheLinesLongerThanChunk_LoadsAllRules()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var longRule = string.Join(".", Enumerable.Range(0, 100).Select(i => $"label{i:D3}{new string('x', 50)}")) + ".test";
+                var ruleData = $"// {new string('a', 20000)}\ncom\n{longRule}\nco.uk\nuk\n";
+
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+
+                Assert.AreEqual(ruleData, await cacheProvider.GetAsync());
+
+                var expectedRules = new TldRuleParser(TldRuleDivisionFilter.All).ParseRules(ruleData);
+                RuleProviderAssert.HasSameRules(new StaticRuleProvider(expectedRules), ruleProvider);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        //An unknown charset in the content type of the response falls back to UTF-8
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheUnknownCharset_ReadsUtf8()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                const string ruleData = "com\ncn\n公司.cn\nελ\n";
+
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ =>
+                {
+                    var content = new ByteArrayContent(Encoding.UTF8.GetBytes(ruleData));
+                    content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/plain; charset=x-unknown-charset");
+
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+                }));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+
+                Assert.AreEqual(ruleData, await cacheProvider.GetAsync());
+
+                var expectedRules = new TldRuleParser(TldRuleDivisionFilter.All).ParseRules(ruleData);
+                RuleProviderAssert.HasSameRules(new StaticRuleProvider(expectedRules), ruleProvider);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        //A cache directory that does not exist is a failure of the cache, the downloaded rules are used anyway
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheDirectoryDoesNotExist_LoadsRules()
+        {
+            var cachePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}");
+
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            await ruleProvider.BuildAsync();
+
+            Assert.IsFalse(Directory.Exists(cachePath));
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+
+            var domainParser = new DomainParser(ruleProvider);
+            Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
+            Assert.AreEqual("test.blogspot.com", domainParser.Parse("www.test.blogspot.com")?.RegistrableDomain);
         }
 
         /// <summary>

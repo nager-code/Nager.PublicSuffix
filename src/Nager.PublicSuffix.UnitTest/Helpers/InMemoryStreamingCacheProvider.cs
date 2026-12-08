@@ -16,6 +16,9 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
         ReadLine,
         SingleCharacter,
         PeekAndRead,
+        PeekAndBlock,
+        PeekAndMemoryBlock,
+        PeekAndSynchronousBlock,
         SmallBlocks,
         SynchronousBlocks,
         OnlyFirstBlock,
@@ -112,6 +115,28 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
                         var blockLength = await data.ReadAsync(buffer, 0, 3);
                         builder.Append(buffer, 0, blockLength);
                     }
+
+                    break;
+
+                case ReadMode.PeekAndBlock:
+                case ReadMode.PeekAndMemoryBlock:
+                case ReadMode.PeekAndSynchronousBlock:
+                    //A block read directly after a peek has to return the peeked character first, also at the end of the data
+                    int peekedBlockLength;
+                    do
+                    {
+                        data.Peek();
+
+                        peekedBlockLength = this._readMode switch
+                        {
+                            ReadMode.PeekAndBlock => await data.ReadAsync(buffer, 0, buffer.Length),
+                            ReadMode.PeekAndMemoryBlock => await data.ReadAsync(buffer.AsMemory(), cancellationToken),
+                            _ => data.Read(buffer, 0, buffer.Length)
+                        };
+
+                        builder.Append(buffer, 0, peekedBlockLength);
+                    }
+                    while (peekedBlockLength > 0);
 
                     break;
 
