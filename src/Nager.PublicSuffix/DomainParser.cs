@@ -107,11 +107,6 @@ namespace Nager.PublicSuffix
                 return false;
             }
 
-            if (parsedDomainInfo.TopLevelDomainRule == null)
-            {
-                return false;
-            }
-
             // Only the implicit rule "*" matches, the top level domain is not part of the list
             if (this.IsDefaultRule(parsedDomainInfo.TopLevelDomainRule))
             {

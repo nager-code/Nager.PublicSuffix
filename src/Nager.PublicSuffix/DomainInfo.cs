@@ -1,5 +1,5 @@
 ﻿using Nager.PublicSuffix.Models;
-using System.Linq;
+using System;
 
 namespace Nager.PublicSuffix
 {
@@ -13,7 +13,7 @@ namespace Nager.PublicSuffix
         /// e.g. microsoft, google
         /// </summary>
         /// <remarks>Is null if the domain is a public suffix itself, e.g. <c>co.uk</c></remarks>
-        public string? Domain { get; private set; }
+        public string? Domain { get; }
 
         /// <summary>
         /// The Top Level Domain (TLD), the public suffix of the domain in the notation of the domain<para />
@@ -23,94 +23,88 @@ namespace Nager.PublicSuffix
         /// For a wildcard rule this is the public suffix of the domain and not the name of the rule,
         /// e.g. <c>essex.sch.uk</c> for the rule <c>*.sch.uk</c>. The rule is available via <see cref="TopLevelDomainRule"/>.
         /// </remarks>
-        public string? TopLevelDomain { get; private set; }
+        public string TopLevelDomain { get; }
 
         /// <summary>
         /// The Subdomain<para />
         /// e.g. www, mail
         /// </summary>
-        public string? Subdomain { get; private set; }
+        /// <remarks>Is null if the domain has no subdomain</remarks>
+        public string? Subdomain { get; }
 
         /// <summary>
         /// The Registrable Domain<para />
         /// e.g. microsoft.com, amazon.co.uk, google.com
         /// </summary>
         /// <remarks>Is null if the domain is a public suffix itself, e.g. <c>co.uk</c></remarks>
-        public string? RegistrableDomain { get; private set; }
+        public string? RegistrableDomain { get; }
 
         /// <summary>
         /// Fully qualified domain name (FQDN)
         /// </summary>
-        public string? FullyQualifiedDomainName { get; private set; }
+        public string FullyQualifiedDomainName { get; }
 
         /// <summary>
         /// The matching Rule of the PublicSuffixList
         /// </summary>
-        public TldRule? TopLevelDomainRule { get; private set; }
+        public TldRule TopLevelDomainRule { get; }
 
         /// <summary>
         /// Domain Info
         /// </summary>
-        public DomainInfo()
-        {
-        }
-
-        /// <summary>
-        /// Domain Info
-        /// </summary>
-        /// <param name="tldRule"></param>
-        [System.Obsolete("Use the constructor with the fully qualified domain name, this constructor uses the name of the rule as top level domain")]
-        public DomainInfo(
-            TldRule tldRule)
-        {
-            this.TopLevelDomainRule = tldRule;
-            this.TopLevelDomain = tldRule.Name;
-        }
-
-        /// <summary>
-        /// Domain Info
-        /// </summary>
-        /// <param name="fullyQualifiedDomainName"></param>
-        /// <param name="tldRule"></param>
+        /// <param name="fullyQualifiedDomainName">The domain, its labels are separated by a full stop</param>
+        /// <param name="tldRule">The rule of the Public Suffix List that prevails for the domain</param>
+        /// <exception cref="ArgumentNullException"><paramref name="fullyQualifiedDomainName"/> or <paramref name="tldRule"/> is null.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="fullyQualifiedDomainName"/> is empty or has fewer labels than the public suffix of <paramref name="tldRule"/>.
+        /// </exception>
         public DomainInfo(
             string fullyQualifiedDomainName,
             TldRule tldRule)
         {
-            if (string.IsNullOrEmpty(fullyQualifiedDomainName))
+            if (fullyQualifiedDomainName == null)
             {
-                return;
+                throw new ArgumentNullException(nameof(fullyQualifiedDomainName));
+            }
+
+            if (fullyQualifiedDomainName.Length == 0)
+            {
+                throw new ArgumentException("The fully qualified domain name is empty", nameof(fullyQualifiedDomainName));
             }
 
             if (tldRule == null)
             {
-                return;
+                throw new ArgumentNullException(nameof(tldRule));
             }
 
-            var domainParts = fullyQualifiedDomainName.Split('.').Reverse();
-            var ruleParts = tldRule.Name.Split('.').Skip(tldRule.Type == TldRuleType.WildcardException ? 1 : 0).Count();
+            var labels = fullyQualifiedDomainName.Split('.');
 
-            var topLevelDomain = string.Join(".", domainParts.Take(ruleParts).Reverse());
-            var registrableDomain = string.Join(".", domainParts.Take(ruleParts + 1).Reverse());
+            //For a wildcard exception rule the public suffix is the rule without its left-most label
+            var publicSuffixLabelCount = tldRule.LabelCount;
+            if (labels.Length < publicSuffixLabelCount)
+            {
+                throw new ArgumentException($"The domain {fullyQualifiedDomainName} has fewer labels than the public suffix of the rule {tldRule.Name}", nameof(fullyQualifiedDomainName));
+            }
 
-            if (fullyQualifiedDomainName.Equals(topLevelDomain))
+            this.FullyQualifiedDomainName = fullyQualifiedDomainName;
+            this.TopLevelDomainRule = tldRule;
+            this.TopLevelDomain = string.Join(".", labels, labels.Length - publicSuffixLabelCount, publicSuffixLabelCount);
+
+            if (labels.Length == publicSuffixLabelCount)
             {
                 //The domain is a public suffix itself, it has no registrable domain
-                this.TopLevelDomainRule = tldRule;
-                this.FullyQualifiedDomainName = fullyQualifiedDomainName;
-                this.TopLevelDomain = topLevelDomain;
-
                 return;
             }
 
-            this.TopLevelDomainRule = tldRule;
-            this.FullyQualifiedDomainName = fullyQualifiedDomainName;
-            this.TopLevelDomain = topLevelDomain;
-            this.RegistrableDomain = registrableDomain;
+            var domainIndex = labels.Length - publicSuffixLabelCount - 1;
 
-            this.Domain = domainParts.Skip(ruleParts).FirstOrDefault();
+            this.Domain = labels[domainIndex];
+            this.RegistrableDomain = string.Join(".", labels, domainIndex, publicSuffixLabelCount + 1);
 
-            var subdomain = string.Join(".", domainParts.Skip(ruleParts + 1).Reverse());
-            this.Subdomain = string.IsNullOrEmpty(subdomain) ? null : subdomain;
+            if (domainIndex > 0)
+            {
+                this.Subdomain = string.Join(".", labels, 0, domainIndex);
+            }
         }
     }
 }
