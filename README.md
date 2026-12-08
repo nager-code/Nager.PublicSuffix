@@ -354,7 +354,7 @@ The table shows the mean time and the allocated memory of one call of `Parse`. `
 
 Loading the list with 10,568 rules takes about 6 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
 
-The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 20 %. Run the benchmarks on your own hardware with the following command.
+The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 25 %. Run the benchmarks on your own hardware with the following command.
 
 ```
 dotnet run -c Release --project src/Nager.PublicSuffix.Benchmark -- --filter "*"
