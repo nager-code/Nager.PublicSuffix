@@ -572,5 +572,23 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 Directory.Delete(cachePath, recursive: true);
             }
         }
+
+        [TestMethod]
+        public void Constructor_WithoutCacheProviderOrHttpClient_ThrowsArgumentNullException()
+        {
+            var cacheProvider = Mock.Of<ICacheProvider>();
+            using var httpClient = new HttpClient();
+
+            Assert.AreEqual("cacheProvider", Assert.ThrowsExactly<ArgumentNullException>(() => new CachedHttpRuleProvider(null, httpClient)).ParamName);
+            Assert.AreEqual("httpClient", Assert.ThrowsExactly<ArgumentNullException>(() => new CachedHttpRuleProvider(cacheProvider, null)).ParamName);
+
+            //Constructor for the dependency injection
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>().Object;
+            var configuration = ConfigurationHelper.Create("Nager:PublicSuffix:DataUrl", "https://example.com/list.dat");
+
+            Assert.AreEqual("logger", Assert.ThrowsExactly<ArgumentNullException>(() => new CachedHttpRuleProvider(null, configuration, cacheProvider, httpClient)).ParamName);
+            Assert.AreEqual("cacheProvider", Assert.ThrowsExactly<ArgumentNullException>(() => new CachedHttpRuleProvider(logger, configuration, null, httpClient)).ParamName);
+            Assert.AreEqual("httpClient", Assert.ThrowsExactly<ArgumentNullException>(() => new CachedHttpRuleProvider(logger, configuration, cacheProvider, null)).ParamName);
+        }
     }
 }

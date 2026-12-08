@@ -29,6 +29,24 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         }
 
         [TestMethod]
+        public void Constructor_WithoutFilePath_ThrowsArgumentNullException()
+        {
+            var exception = Assert.ThrowsExactly<ArgumentNullException>(() => new LocalFileRuleProvider(null));
+
+            Assert.AreEqual("filePath", exception.ParamName);
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow(" ")]
+        public void Constructor_EmptyFilePath_ThrowsArgumentException(string filePath)
+        {
+            var exception = Assert.ThrowsExactly<ArgumentException>(() => new LocalFileRuleProvider(filePath));
+
+            Assert.AreEqual("filePath", exception.ParamName);
+        }
+
+        [TestMethod]
         public void GetDomainDataStructure_BeforeBuild_ReturnsNull()
         {
             var ruleProvider = new LocalFileRuleProvider(PublicSuffixListSnapshot.FilePath);

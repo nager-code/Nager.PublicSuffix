@@ -22,11 +22,23 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="filePath"></param>
         /// <param name="tldRuleDivisionFilter"></param>
         /// <param name="configuration"></param>
+        /// <exception cref="ArgumentNullException"><paramref name="filePath"/> is null.</exception>
+        /// <exception cref="ArgumentException"><paramref name="filePath"/> is empty.</exception>
         public LocalFileRuleProvider(
             string filePath,
             TldRuleDivisionFilter tldRuleDivisionFilter = TldRuleDivisionFilter.All,
             IConfiguration? configuration = null)
         {
+            if (filePath == null)
+            {
+                throw new ArgumentNullException(nameof(filePath));
+            }
+
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                throw new ArgumentException("The file path is empty", nameof(filePath));
+            }
+
             this._filePath = filePath;
             this._tldRuleDivisionFilter = base.GetTldRuleDivisionFilter(configuration, tldRuleDivisionFilter);
         }

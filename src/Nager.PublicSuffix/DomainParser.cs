@@ -21,11 +21,12 @@ namespace Nager.PublicSuffix
         /// </summary>
         /// <param name="ruleProvider">A rule provider from interface <see cref="IRuleProvider"/>.</param>
         /// <param name="domainNormalizer">An <see cref="IDomainNormalizer"/>.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="ruleProvider"/> is null.</exception>
         public DomainParser(
             IRuleProvider ruleProvider,
             IDomainNormalizer? domainNormalizer = default)
         {
-            this._ruleProvider = ruleProvider;
+            this._ruleProvider = ruleProvider ?? throw new ArgumentNullException(nameof(ruleProvider));
             this._domainNormalizer = domainNormalizer ?? new UriDomainNormalizer();
         }
 
@@ -142,9 +143,14 @@ namespace Nager.PublicSuffix
             }
 
             var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
-            if (domainDataStructure == null || domainDataStructure.TldRule == null)
+            if (domainDataStructure == null)
             {
                 throw new InvalidOperationException("The rules are not loaded, call BuildAsync of the rule provider first");
+            }
+
+            if (domainDataStructure.TldRule == null)
+            {
+                throw new InvalidOperationException("The DomainDataStructure of the rule provider has no rule at its root, the root requires the rule *");
             }
 
             var matches = new List<TldRule>();
