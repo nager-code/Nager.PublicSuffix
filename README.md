@@ -8,7 +8,8 @@ With so many different endings for domain names, it's hard to know if they're va
 - Follows the algorithm of the Public Suffix List and passes the official [test vectors](https://github.com/publicsuffix/list/blob/main/tests/test_psl.txt)
 - Loads the list from the web (with or without a cache), from a local file or from your own rules
 - Filter for the ICANN or the private part of the list
-- Supports internationalized domain names in unicode and punycode notation
+- Supports internationalized domain names in unicode and punycode notation and converts them to their canonical form like a browser ([UTS #46](#internationalized-domain-names))
+- Own Unicode tables, the result does not depend on the operating system or its Unicode data (ICU)
 - Async support
 - Hot reload of rule data
 - Targets .NET Standard 2.0, .NET Standard 2.1 and .NET 10
@@ -247,7 +248,7 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 The input of `Parse(string)` must be a domain. A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`.
 
-A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`. Upper case letters are converted to lower case.
+A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`. Upper case letters are converted to lower case. A domain with characters outside of ASCII must be valid for IDNA, see [Internationalized Domain Names](#internationalized-domain-names).
 
 ### Urls
 
@@ -273,6 +274,44 @@ domainInfo = domainParser.Parse("www.xn--85x722f.xn--55qx5d.cn");
 //domainInfo.TopLevelDomain = "xn--55qx5d.cn";
 ```
 
+#### Canonical Form
+
+Before the rules are applied, a domain is converted to its canonical form with the [Unicode IDNA Compatibility Processing](https://www.unicode.org/reports/tr46/) (UTS #46). A browser does the same with the host of an url. Two notations that a browser resolves to the same domain give the same result, all properties of the `DomainInfo` contain the canonical form.
+
+| Input                                        | `FullyQualifiedDomainName` | Conversion                                                    |
+| -------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| `MÜNCHEN.de`                                 | `münchen.de`               | Upper case becomes lower case                                 |
+| `evil.ｃｏ.uk` (fullwidth letters)            | `evil.co.uk`               | A compatibility character is replaced, the rule is `co.uk` and not `uk` |
+| `exa` + soft hyphen (U+00AD) + `mple.com`    | `example.com`              | An invisible character is removed                             |
+| `mu` + combining diaeresis (U+0308) + `nchen.de` | `münchen.de`           | A letter with a combining mark becomes the composed letter    |
+| `XN--MNCHEN-3YA.de`                          | `xn--mnchen-3ya.de`        | Punycode stays punycode                                       |
+
+The processing uses the settings of a browser (nontransitional processing with the checks for the text direction and for joiners). The letter `ß` is kept, `faß.de` and `fass.de` are different domains.
+
+A domain that IDNA does not allow is not a domain, `Parse` returns `null` for it.
+
+- A character that is not allowed, for example a character that is not assigned, a private use character or a control character for the text direction
+- A zero width joiner or a zero width non-joiner outside of the context in which a script needs it
+- A label that starts with a combining mark
+- A label that mixes the text directions, for example a Hebrew and a Latin letter (bidi rule)
+- A label in punycode that cannot be decoded, that encodes only ASCII or that does not contain the canonical form
+
+In some points the library is stricter than a browser: a label consists only of letters, digits, hyphens, underscores and characters outside of ASCII, an empty label and an ip address are not valid, punycode is also checked in a domain without other characters outside of ASCII and a percent-encoded character is not decoded.
+
+The canonical form does not detect characters that only look the same. A domain with the Cyrillic letter `а` instead of the Latin letter `a` is a valid domain of its own.
+
+#### Unicode Version
+
+The Unicode tables for the processing are part of the library, the current version is **Unicode 18.0.0**. The result does not depend on the operating system, on its Unicode data (ICU) or on the globalization-invariant mode of .NET. A character that is added in a later version of Unicode is not allowed until the tables are updated.
+
+The tables are created from the Unicode Character Database with the project `Nager.PublicSuffix.UnicodeDataGenerator`. It also updates the conformance tests of the Unicode Consortium that the unit tests of the library run. Without an argument the latest version of Unicode is used.
+
+```
+dotnet run --project src/Nager.PublicSuffix.UnicodeDataGenerator
+```
+
+A new version of Unicode is published about once a year, the workflow `Update Unicode data` runs the generator once a month and creates a pull request for a new version. The Unicode data is used under the Unicode License V3, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ### Domain Normalizer
 
 The domain normalizer checks the input and splits it into labels. It is the optional second parameter of the `DomainParser`.
@@ -282,7 +321,7 @@ The domain normalizer checks the input and splits it into labels. It is the opti
 | `UriDomainNormalizer`        | Default, validates the domain with the `Uri` class of .NET and accepts an url with `http://` or `https://` |
 | `IdnMappingDomainNormalizer` | Accepts only a domain and does not apply the host name rules of the `Uri` class                      |
 
-The `Uri` class rejects some names that are valid in the DNS. Use the `IdnMappingDomainNormalizer` if you work with such names, for example with the names of DKIM records.
+Both domain normalizers convert the domain to its canonical form, see [Internationalized Domain Names](#internationalized-domain-names). The `Uri` class rejects some names that are valid in the DNS. Use the `IdnMappingDomainNormalizer` if you work with such names, for example with the names of DKIM records.
 
 ```cs
 var domainParser = new DomainParser(ruleProvider, new IdnMappingDomainNormalizer());
@@ -406,11 +445,17 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 | `example.com..`                                        | `DomainInfo` of `example.com`                  | `null`                                                |
 | A domain with more than 253 characters                 | `DomainInfo`                                   | `null`                                                |
 | `example。com`                                         | `DomainInfo` without values                    | `DomainInfo` of `example.com`                         |
+| `evil.ｃｏ.uk` (fullwidth letters)                      | Input unchanged, the rule is `co.uk` or `uk` depending on the domain normalizer and the operating system | `DomainInfo` of `evil.co.uk` with the rule `co.uk` |
+| A domain with a soft hyphen or another invisible character | Input unchanged                            | The character is removed                              |
+| A domain that IDNA does not allow, for example a label with a Hebrew and a Latin letter | `DomainInfo`  | `null`                                                |
+| `xn--zz.com` (invalid punycode)                        | `DomainInfo` or `ArgumentException`, depending on the domain normalizer | `null`                       |
 
 - `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - With the `IdnMappingDomainNormalizer`, `TryParse` and `IsValidDomain` no longer apply the host name rules of the `Uri` class. A domain like `mail.dkim1._domainkey.example.com` is now valid.
 - The `IdnMappingDomainNormalizer` gives `null` for an input with invalid characters (`exa mple.com`) or an url. In version 3 it returned such an input unchanged.
+- An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
+- The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
 ### API
 

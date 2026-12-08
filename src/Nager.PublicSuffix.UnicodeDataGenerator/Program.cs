@@ -2,6 +2,7 @@
 using System.Text.RegularExpressions;
 
 // Creates the Unicode tables of the library and the test data of the unit tests from the files of the Unicode Character Database.
+// The Unicode version in the README files is updated too.
 //
 // Usage: dotnet run --project src/Nager.PublicSuffix.UnicodeDataGenerator [-- [version] [--data-directory <directory>]]
 //
@@ -97,6 +98,18 @@ foreach (var testFile in new[] { "IdnaTestV2.txt", "NormalizationTest.txt" })
 {
     File.Copy(Path.Combine(dataDirectory, testFile), Path.Combine(testDataDirectory, testFile), overwrite: true);
     Console.WriteLine($"Copied {testFile}");
+}
+
+// The documentation names the version of the tables
+foreach (var readMePath in new[] { Path.Combine(repositoryDirectory, "README.md"), Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix", "README.md") })
+{
+    var text = File.ReadAllText(readMePath);
+    var updatedText = Regex.Replace(text, @"Unicode \d+\.\d+\.\d+", $"Unicode {version}");
+    if (updatedText != text)
+    {
+        File.WriteAllText(readMePath, updatedText);
+        Console.WriteLine($"Updated {readMePath}");
+    }
 }
 
 return 0;

@@ -20,10 +20,16 @@ namespace Nager.PublicSuffix
         /// A host with port or path (<c>example.com:80</c>) or an email address is not a domain. The default normalizer
         /// accepts in addition an url that starts with <c>http://</c> or <c>https://</c> and uses its host.
         /// </para>
+        /// <para>
+        /// The domain is converted to its canonical form with the Unicode IDNA Compatibility Processing (UTS #46) before the rules are applied,
+        /// as a browser does it: upper case becomes lower case, a compatibility character like a fullwidth letter is replaced and
+        /// an invisible character like a soft hyphen is removed. The <see cref="DomainInfo"/> contains the canonical form in the notation of the input (unicode or punycode).
+        /// The Unicode tables are part of the library, the result does not depend on the operating system.
+        /// </para>
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
-        /// or null if there is no valid domain (empty, empty label, invalid characters, more than 253 characters, ip address or only a top level domain that is not part of the list).
+        /// or null if there is no valid domain (empty, empty label, invalid characters, more than 253 characters, ip address, not valid for IDNA or only a top level domain that is not part of the list).
         /// An invalid domain never causes an exception.
         /// </returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
@@ -36,10 +42,14 @@ namespace Nager.PublicSuffix
         /// <remarks>
         /// Follows the algorithm of the Public Suffix List. If no rule matches the top level domain, the implicit rule <c>*</c> prevails
         /// and the last label is used as top level domain.
+        /// <para>
+        /// The host is converted to its canonical form like the domain of <see cref="Parse(string)"/>. A host with characters outside of ASCII
+        /// is read from <see cref="Uri.OriginalString"/> because the Uri class changes such a host in a way that depends on the operating system.
+        /// </para>
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
-        /// or null if the uri has no host (null or relative uri), the host has more than 253 characters, is an ip address or only a top level domain that is not part of the list.
+        /// or null if the uri has no host (null or relative uri), the host has more than 253 characters, is an ip address, is not valid for IDNA or only a top level domain that is not part of the list.
         /// </returns>
         /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         DomainInfo? Parse(Uri fullyQualifiedDomainName);

@@ -125,6 +125,17 @@ For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a st
 A single trailing dot (`example.com.`) is removed.
 The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
 
+### Internationalized Domain Names
+
+A domain can be passed in unicode or in punycode notation, the result uses the notation of the input.
+Before the rules are applied, the domain is converted to its canonical form with the [Unicode IDNA Compatibility Processing](https://www.unicode.org/reports/tr46/) (UTS #46), as a browser does it.
+Upper case becomes lower case, a compatibility character like a fullwidth letter is replaced and an invisible character like a soft hyphen is removed.
+`evil.ｃｏ.uk` with fullwidth letters gives `evil.co.uk` with the rule `co.uk`.
+
+A domain that IDNA does not allow gives `null`, for example a character that is not allowed, a label that mixes the text directions or invalid punycode.
+
+The Unicode tables are part of the library (Unicode 18.0.0), the result does not depend on the operating system or its Unicode data (ICU).
+
 ### Use Only ICANN Rules
 
 The list has an ICANN part (`com`, `co.uk`) and a private part with suffixes of companies (`github.io`), both parts are used by default.
