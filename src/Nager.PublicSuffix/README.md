@@ -6,7 +6,7 @@ It checks domain names against this list to see if they're okay.
 Then, it splits the domain into three parts: the ending (like .com), the main part (like google), and any subparts (like www).
 You can find the list on GitHub under [publicsuffix list repository](https://github.com/publicsuffix/list).
 
-## Use cases
+## Use Cases
 
 - Cookie restriction for browsers
 - Domain highlighting in the URL bar of browsers
@@ -19,10 +19,10 @@ You can find the list on GitHub under [publicsuffix list repository](https://git
 
 ### Analyze a Domain Using the Online Public Suffix List
 
-Use a remote source to always work with the latest public suffix list
+Use a remote source to always work with the latest public suffix list.
 
 ```cs
-var ruleProvider = new SimpleHttpRuleProvider();
+using var ruleProvider = new SimpleHttpRuleProvider();
 await ruleProvider.BuildAsync();
 
 var domainParser = new DomainParser(ruleProvider);
@@ -35,9 +35,25 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 //domainInfo.TopLevelDomain = "co.uk";
 ```
 
+### Analyze a Domain Using the Online Public Suffix List With a Cache
+
+The list is downloaded only if the cache is empty or expired.
+The `LocalFileSystemCacheProvider` stores the list in a file in the temp directory, it expires after one day.
+
+```cs
+var httpClient = new HttpClient();
+var cacheProvider = new LocalFileSystemCacheProvider();
+var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+await ruleProvider.BuildAsync();
+
+var domainParser = new DomainParser(ruleProvider);
+
+var domainInfo = domainParser.Parse("sub.test.co.uk");
+```
+
 ### Analyze a Domain Using a Local Public Suffix List
 
-Use a local public suffix list file to analyze domains
+Use a local public suffix list file to analyze domains.
 
 ```cs
 var ruleProvider = new LocalFileRuleProvider("public_suffix_list.dat");
@@ -51,6 +67,20 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 //domainInfo.RegistrableDomain = "test.co.uk";
 //domainInfo.Subdomain = "sub";
 //domainInfo.TopLevelDomain = "co.uk";
+```
+
+### Check Whether a Domain Is Valid
+
+`TryParse` and `IsValidDomain` accept a domain that has a registrable domain and a top level domain that is part of the list.
+
+```cs
+if (domainParser.TryParse("sub.test.co.uk", out var domainInfo))
+{
+    //domainInfo.RegistrableDomain = "test.co.uk";
+}
+
+var isValid = domainParser.IsValidDomain("sub.test.co.uk");
+//isValid = true;
 ```
 
 ### Top Level Domains That Are Not Part of the List
@@ -71,7 +101,8 @@ var isValid = domainParser.IsValidDomain("sub.test.unlisted");
 
 ### Public Suffix as Input
 
-A domain that is a public suffix itself has no registrable domain. `TopLevelDomain` contains the public suffix in the notation of the input, the matching rule is available via `TopLevelDomainRule`.
+A domain that is a public suffix itself has no registrable domain.
+`TopLevelDomain` contains the public suffix in the notation of the input, the matching rule is available via `TopLevelDomainRule`.
 
 ```cs
 var domainInfo = domainParser.Parse("essex.sch.uk");
@@ -81,17 +112,38 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 //domainInfo.RegistrableDomain = null;
 ```
 
-### Invalid domains
+### Invalid Domains
 
-`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters or an ip address. It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, an ip address or a single label that is not part of the list (`localhost`).
+It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
 
-The input of `Parse(string)` must be a domain. A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`. For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a string that starts with `http://` or `https://` and uses its host.
+The input of `Parse(string)` must be a domain.
+A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`.
+For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a string that starts with `http://` or `https://` and uses its host.
 
-A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
+A single trailing dot (`example.com.`) is removed.
+The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
+
+### Use Only ICANN Rules
+
+The list has an ICANN part (`com`, `co.uk`) and a private part with suffixes of companies (`github.io`), both parts are used by default.
+
+```cs
+var ruleProvider = new SimpleHttpRuleProvider(tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);
+await ruleProvider.BuildAsync();
+
+var domainParser = new DomainParser(ruleProvider);
+
+var domainInfo = domainParser.Parse("example.github.io");
+//domainInfo.RegistrableDomain = "github.io";
+//domainInfo.TopLevelDomain = "io";
+```
 
 ### Handle a Failure on Loading the Rules
 
-`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`.
+Rules of a previous successful call are kept.
+`Parse` throws an `InvalidOperationException` if no rules are loaded.
 
 ```cs
 try
@@ -103,3 +155,9 @@ catch (RuleLoadException exception)
     //exception.Message = "Cannot load file from https://publicsuffix.org/list/public_suffix_list.dat StatusCode:503"
 }
 ```
+
+If the download fails and no rules are loaded yet, the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning.
+
+## More Information
+
+The [documentation on GitHub](https://github.com/nager/Nager.PublicSuffix#readme) describes the configuration, the domain normalizers, the integration in ASP.NET Core and the migration from version 3 to version 4.
