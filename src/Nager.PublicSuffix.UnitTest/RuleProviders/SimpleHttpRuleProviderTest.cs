@@ -1,10 +1,12 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest.RuleProviders
@@ -32,9 +34,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             using var httpClient = new HttpClient(httpMessageHandler);
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             CollectionAssert.AreEqual(new[] { DefaultDataUrl }, httpMessageHandler.RequestUrls);
 
             var domainParser = new DomainParser(ruleProvider);
@@ -50,9 +51,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var configuration = ConfigurationHelper.Create("DataUrl", "https://example.com/custom_list.dat");
 
             using var ruleProvider = new SimpleHttpRuleProvider(configuration, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             CollectionAssert.AreEqual(new[] { "https://example.com/custom_list.dat" }, httpMessageHandler.RequestUrls);
         }
 
@@ -62,9 +62,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient, tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);
-            var buildSuccessful = await ruleProvider.BuildAsync();
-
-            Assert.IsTrue(buildSuccessful);
+            await ruleProvider.BuildAsync();
 
             var domainParser = new DomainParser(ruleProvider);
             Assert.AreEqual("blogspot.com", domainParser.Parse("www.test.blogspot.com")?.RegistrableDomain);
@@ -73,67 +71,90 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [TestMethod]
         [DataRow(HttpStatusCode.NotFound)]
         [DataRow(HttpStatusCode.InternalServerError)]
-        public async Task BuildAsync_DownloadFailsWithStatusCode_ReturnsFalse(HttpStatusCode statusCode)
+        public async Task BuildAsync_DownloadFailsWithStatusCode_ThrowsRuleLoadException(HttpStatusCode statusCode)
         {
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(statusCode));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            Assert.IsFalse(buildSuccessful);
+            //The cause must be visible without a logger
+            Assert.Contains($"StatusCode:{(int)statusCode}", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
         [TestMethod]
-        public async Task BuildAsync_DownloadFailsWithException_ReturnsFalse()
+        public async Task BuildAsync_DownloadFailsWithException_ThrowsRuleLoadException()
         {
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithException(new HttpRequestException("No network")));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            Assert.IsFalse(buildSuccessful);
+            Assert.IsInstanceOfType<HttpRequestException>(exception.InnerException);
+            Assert.Contains("No network", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
         [TestMethod]
-        public async Task BuildAsync_EmptyResponse_ReturnsFalse()
+        [DataRow("")]
+        [DataRow("// a response without a rule")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("{\"error\":\"not found\"}")]
+        public async Task BuildAsync_UnusableResponse_ThrowsRuleLoadException(string content)
         {
-            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(string.Empty));
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(content));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            Assert.IsFalse(buildSuccessful);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
         [TestMethod]
         [DataRow("")]
         [DataRow("// a response without a rule\n")]
-        public async Task BuildAsync_ResponseWithoutRule_KeepsExistingRules(string content)
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_UnusableResponse_KeepsExistingRules(string content)
         {
             var responseContent = RuleData;
             using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseContent) }));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
-            Assert.IsTrue(await ruleProvider.BuildAsync());
+            await ruleProvider.BuildAsync();
             var domainDataStructure = ruleProvider.GetDomainDataStructure();
 
             responseContent = content;
 
-            Assert.IsFalse(await ruleProvider.BuildAsync());
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
             Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
         }
 
         [TestMethod]
-        public async Task BuildAsync_InvalidRule_ThrowsFormatException()
+        public async Task BuildAsync_InvalidRule_ThrowsRuleLoadException()
         {
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent("com\nfoo..bar\n"));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
 
-            await Assert.ThrowsExactlyAsync<FormatException>(() => ruleProvider.BuildAsync());
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<FormatException>(exception.InnerException);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_Canceled_ThrowsOperationCanceledException()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            //A cancellation by the caller is not reported as a failure of the download
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
     }

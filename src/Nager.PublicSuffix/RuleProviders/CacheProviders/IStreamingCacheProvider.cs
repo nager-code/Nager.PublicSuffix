@@ -20,6 +20,10 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <summary>
         /// Store the data of the reader in the cache
         /// </summary>
+        /// <remarks>
+        /// The data is validated while it is read, <paramref name="data"/> throws an exception instead of reporting the end of the data
+        /// if the data is not a valid public suffix list. An implementation must keep its previous content in this case.
+        /// </remarks>
         /// <param name="data"></param>
         /// <param name="cancellationToken"></param>
         /// <returns></returns>

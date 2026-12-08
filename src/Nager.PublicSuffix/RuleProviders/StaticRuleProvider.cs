@@ -29,11 +29,12 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
-        public override Task<bool> BuildAsync(
+        public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(true);
+            //The rules are available since the creation
+            return Task.CompletedTask;
         }
     }
 }

@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Nager.PublicSuffix;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.RuleProviders;
 
 Console.WriteLine("Run - DemoCachedHttpRuleProviderAsync");
@@ -51,11 +52,15 @@ async Task DemoLocalFileRuleProviderAsync()
 
 async Task CheckAsync(IRuleProvider ruleProvider)
 {
-    if (!await ruleProvider.BuildAsync(ignoreCache: true))
+    try
+    {
+        await ruleProvider.BuildAsync(ignoreCache: true);
+    }
+    catch (RuleLoadException exception)
     {
         Console.BackgroundColor = ConsoleColor.Red;
         Console.ForegroundColor = ConsoleColor.White;
-        Console.WriteLine("Build error");
+        Console.WriteLine($"Build error: {exception.Message}");
         Console.ResetColor();
         return;
     }

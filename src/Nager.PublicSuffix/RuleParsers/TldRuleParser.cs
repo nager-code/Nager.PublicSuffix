@@ -144,7 +144,7 @@ namespace Nager.PublicSuffix.RuleParsers
             return ruleCount;
         }
 
-        private int ParseCompleteLines(
+        internal int ParseCompleteLines(
             ReadOnlySpan<char> data,
             Action<TldRule> ruleHandler,
             ref TldRuleDivision activeDivision,
@@ -171,7 +171,7 @@ namespace Nager.PublicSuffix.RuleParsers
             }
         }
 
-        private TldRule? ParseLine(
+        internal TldRule? ParseLine(
             ReadOnlySpan<char> line,
             ref TldRuleDivision activeDivision)
         {

@@ -17,7 +17,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             var ruleProvider = new StaticRuleProvider(new List<TldRule> { new TldRule("com"), new TldRule("co.uk") });
 
-            Assert.IsTrue(await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken));
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
 
             var domainDataStructure = ruleProvider.GetDomainDataStructure();
             Assert.IsNotNull(domainDataStructure);

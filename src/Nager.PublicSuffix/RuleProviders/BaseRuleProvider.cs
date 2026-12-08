@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Configuration;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleParsers;
@@ -18,7 +19,7 @@ namespace Nager.PublicSuffix.RuleProviders
         private DomainDataStructure? _domainDataStructure;
 
         /// <inheritdoc/>
-        public abstract Task<bool> BuildAsync(
+        public abstract Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default);
 
@@ -51,6 +52,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="tldRuleDivisionFilter"></param>
         /// <param name="cancellationToken"></param>
         /// <returns><c>false</c> if the data does not contain a rule, the current DomainDataStructure is kept in this case</returns>
+        /// <exception cref="RuleLoadException">The data contains an invalid rule, the current DomainDataStructure is kept in this case</exception>
         protected async Task<bool> CreateDomainDataStructureAsync(
             TextReader reader,
             TldRuleDivisionFilter tldRuleDivisionFilter,
@@ -59,7 +61,17 @@ namespace Nager.PublicSuffix.RuleProviders
             var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
 
             var ruleParser = new TldRuleParser(tldRuleDivisionFilter);
-            var ruleCount = await ruleParser.ParseRulesAsync(reader, domainDataStructure.AddRule, cancellationToken).ConfigureAwait(false);
+
+            int ruleCount;
+            try
+            {
+                ruleCount = await ruleParser.ParseRulesAsync(reader, domainDataStructure.AddRule, cancellationToken).ConfigureAwait(false);
+            }
+            catch (FormatException exception)
+            {
+                throw new RuleLoadException($"The data contains an invalid rule. {exception.Message}", exception);
+            }
+
             if (ruleCount == 0)
             {
                 return false;

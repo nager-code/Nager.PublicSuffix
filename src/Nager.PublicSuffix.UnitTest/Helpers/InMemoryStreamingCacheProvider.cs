@@ -1,0 +1,153 @@
+﻿using Nager.PublicSuffix.RuleProviders.CacheProviders;
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Nager.PublicSuffix.UnitTest.Helpers
+{
+    /// <summary>
+    /// The way the <see cref="InMemoryStreamingCacheProvider"/> reads the data it has to store
+    /// </summary>
+    public enum ReadMode
+    {
+        ReadToEnd,
+        ReadLine,
+        SingleCharacter,
+        PeekAndRead,
+        SmallBlocks,
+        SynchronousBlocks,
+        OnlyFirstBlock,
+        Nothing
+    }
+
+    /// <summary>
+    /// A streaming cache without expiration, it keeps its previous data if the reader fails
+    /// </summary>
+    public class InMemoryStreamingCacheProvider : IStreamingCacheProvider
+    {
+        private readonly ReadMode _readMode;
+
+        public InMemoryStreamingCacheProvider(ReadMode readMode)
+        {
+            this._readMode = readMode;
+        }
+
+        /// <summary>
+        /// The stored data, null if nothing is stored
+        /// </summary>
+        public string Data { get; private set; }
+
+        /// <summary>
+        /// The cache reads the data but fails to store it, like a full disk
+        /// </summary>
+        public bool FailOnWrite { get; set; }
+
+        public bool IsCacheValid()
+        {
+            return this.Data != null;
+        }
+
+        public Task<string> GetAsync()
+        {
+            return Task.FromResult(this.Data);
+        }
+
+        public Task SetAsync(string data)
+        {
+            this.Data = data;
+
+            return Task.CompletedTask;
+        }
+
+        public Task<TextReader> GetReaderAsync()
+        {
+            return Task.FromResult<TextReader>(this.Data == null ? null : new StringReader(this.Data));
+        }
+
+        public async Task SetAsync(TextReader data, CancellationToken cancellationToken = default)
+        {
+            var builder = new StringBuilder();
+            var buffer = new char[7];
+
+            switch (this._readMode)
+            {
+                case ReadMode.ReadToEnd:
+                    builder.Append(await data.ReadToEndAsync(cancellationToken));
+                    break;
+
+                case ReadMode.ReadLine:
+                    string line;
+                    while ((line = await data.ReadLineAsync(cancellationToken)) != null)
+                    {
+                        builder.AppendLine(line);
+                    }
+
+                    break;
+
+                case ReadMode.SingleCharacter:
+                    int character;
+                    while ((character = data.Read()) >= 0)
+                    {
+                        builder.Append((char)character);
+                    }
+
+                    break;
+
+                case ReadMode.PeekAndRead:
+                    while (data.Peek() >= 0)
+                    {
+                        //A second peek must not consume a character
+                        var peekedCharacter = data.Peek();
+                        var readCharacter = data.Read();
+                        if (peekedCharacter != readCharacter)
+                        {
+                            throw new InvalidDataException($"Peek {peekedCharacter} and Read {readCharacter} differ");
+                        }
+
+                        builder.Append((char)readCharacter);
+
+                        //Mix the single character access with a block access
+                        var blockLength = await data.ReadAsync(buffer, 0, 3);
+                        builder.Append(buffer, 0, blockLength);
+                    }
+
+                    break;
+
+                case ReadMode.SmallBlocks:
+                    int charsRead;
+                    while ((charsRead = await data.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+                    {
+                        builder.Append(buffer, 0, charsRead);
+
+                        if (this.FailOnWrite)
+                        {
+                            throw new IOException("Disk full");
+                        }
+                    }
+
+                    break;
+
+                case ReadMode.SynchronousBlocks:
+                    int syncCharsRead;
+                    while ((syncCharsRead = data.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        builder.Append(buffer, 0, syncCharsRead);
+                    }
+
+                    break;
+
+                case ReadMode.OnlyFirstBlock:
+                    var firstBlockLength = await data.ReadAsync(buffer, 0, buffer.Length);
+                    builder.Append(buffer, 0, firstBlockLength);
+                    break;
+
+                case ReadMode.Nothing:
+                    break;
+            }
+
+            this.Data = builder.ToString();
+        }
+    }
+}
