@@ -184,7 +184,7 @@ namespace Nager.PublicSuffix
             // Sort so exceptions are first, then by biggest label count (with wildcards at bottom) 
             var sortedMatches = matches.OrderByDescending(x => x.Type == TldRuleType.WildcardException ? 1 : 0)
                 .ThenByDescending(x => x.LabelCount)
-                .ThenByDescending(x => x.Name);
+                .ThenByDescending(x => x.Name, StringComparer.Ordinal);
 
             var winningRule = sortedMatches.FirstOrDefault();
             if (winningRule == null)
@@ -205,7 +205,7 @@ namespace Nager.PublicSuffix
                         return null;
                     }
 
-                    if (tld.EndsWith(winningRule.Name.Substring(1)))
+                    if (tld.EndsWith(winningRule.Name.Substring(1), StringComparison.Ordinal))
                     {
                         return new DomainInfo(winningRule);
                     }

@@ -3,6 +3,7 @@ using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Nager.PublicSuffix.UnitTest.DemoRules
 {
@@ -78,6 +79,41 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+        }
+
+        /// <summary>
+        /// Rules and domains are compared independent of the current culture, with the turkish culture
+        /// a culture sensitive lower case of I is the dotless ı
+        /// </summary>
+        [TestMethod]
+        [DataRow("example.info", "example.info", "info")]
+        [DataRow("EXAMPLE.INFO", "example.info", "info")]
+        [DataRow("www.IKEA.kiwi", "www.ikea.kiwi", "*.kiwi")]
+        [DataRow("ikea.kiwi", null, "*.kiwi")]
+        public void Parse_TurkishCulture_MatchesUpperCaseRules(string domain, string expectedRegistrableDomain, string expectedRuleName)
+        {
+            var currentCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+
+            try
+            {
+                var rules = new List<TldRule>
+                {
+                    new TldRule("INFO"),
+                    new TldRule("*.KIWI")
+                };
+
+                var domainParser = this.GetDomainParser(rules);
+                var domainInfo = domainParser.Parse(domain);
+
+                Assert.IsNotNull(domainInfo);
+                Assert.AreEqual(expectedRuleName, domainInfo.TopLevelDomainRule.Name);
+                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = currentCulture;
+            }
         }
 
         [TestMethod]

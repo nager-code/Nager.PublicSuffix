@@ -59,19 +59,19 @@ namespace Nager.PublicSuffix.Models
             if (ruleData[0] == '!')
             {
                 this.Type = TldRuleType.WildcardException;
-                this.Name = ruleData.Substring(1).ToLower();
+                this.Name = ruleData.Substring(1).ToLowerInvariant();
                 this.LabelCount = labelCount - 1; //Left-most label is removed for Wildcard Exceptions
             }
             else if (ruleData.IndexOf('*') >= 0)
             {
                 this.Type = TldRuleType.Wildcard;
-                this.Name = ruleData.ToLower();
+                this.Name = ruleData.ToLowerInvariant();
                 this.LabelCount = labelCount;
             }
             else
             {
                 this.Type = TldRuleType.Normal;
-                this.Name = ruleData.ToLower();
+                this.Name = ruleData.ToLowerInvariant();
                 this.LabelCount = labelCount;
             }
         }

@@ -1,6 +1,7 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
 using System;
+using System.Globalization;
 
 namespace Nager.PublicSuffix.UnitTest
 {
@@ -76,6 +77,30 @@ namespace Nager.PublicSuffix.UnitTest
             var tldRule = new TldRule("a.b.web.*.foo", division);
 
             Assert.AreEqual(division, tldRule.Division);
+        }
+
+        /// <summary>
+        /// With the turkish culture a culture sensitive lower case of I is the dotless ı
+        /// </summary>
+        [TestMethod]
+        [DataRow("INFO", "info")]
+        [DataRow("*.KIWI", "*.kiwi")]
+        [DataRow("!WWW.CI", "www.ci")]
+        public void Constructor_UpperCaseRuleData_IsLowerCasedIndependentOfCulture(string ruleData, string expectedName)
+        {
+            var currentCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+
+            try
+            {
+                var tldRule = new TldRule(ruleData);
+
+                Assert.AreEqual(expectedName, tldRule.Name);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = currentCulture;
+            }
         }
 
         [TestMethod]
