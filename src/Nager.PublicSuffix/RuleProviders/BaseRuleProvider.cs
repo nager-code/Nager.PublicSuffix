@@ -121,10 +121,13 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="configuration">Optional configuration source to override the default filter.</param>
         /// <param name="tldRuleDivisionFilter">The default filter used when no configuration value is provided.</param>
         /// <returns>
-        /// Returns the configured filter if <c>Nager:PublicSuffix:TldRuleDivisionFilter</c> is set and valid; 
-        /// otherwise returns the provided default filter or <see cref="TldRuleDivisionFilter.All"/> if parsing fails.
+        /// Returns the configured filter if <c>Nager:PublicSuffix:TldRuleDivisionFilter</c> is set;
+        /// otherwise returns the provided default filter.
         /// </returns>
         /// <remarks>The case of the configured value is ignored, <c>icannonly</c> is the same as <c>ICANNOnly</c>.</remarks>
+        /// <exception cref="InvalidOperationException">
+        /// The configured value is not a <see cref="TldRuleDivisionFilter"/>, a typing error must not load other rules than intended.
+        /// </exception>
         protected TldRuleDivisionFilter GetTldRuleDivisionFilter(
             IConfiguration? configuration,
             TldRuleDivisionFilter tldRuleDivisionFilter)
@@ -134,18 +137,25 @@ namespace Nager.PublicSuffix.RuleProviders
                 return tldRuleDivisionFilter;
             }
 
-            var tempTldRuleDivisionFilter = configuration["Nager:PublicSuffix:TldRuleDivisionFilter"];
-            if (!string.IsNullOrEmpty(tempTldRuleDivisionFilter))
+            const string configurationKey = "Nager:PublicSuffix:TldRuleDivisionFilter";
+
+            var configuredValue = configuration[configurationKey];
+            if (string.IsNullOrWhiteSpace(configuredValue))
             {
-                //A number is only valid if it is the value of a filter
-                if (!Enum.TryParse(tempTldRuleDivisionFilter, ignoreCase: true, out tldRuleDivisionFilter) ||
-                    !Enum.IsDefined(typeof(TldRuleDivisionFilter), tldRuleDivisionFilter))
-                {
-                    return TldRuleDivisionFilter.All;
-                }
+                return tldRuleDivisionFilter;
             }
 
-            return tldRuleDivisionFilter;
+            //A number is only valid if it is the value of a filter, a list of values is never valid
+            if (configuredValue!.IndexOf(',') >= 0 ||
+                !Enum.TryParse(configuredValue, ignoreCase: true, out TldRuleDivisionFilter configuredFilter) ||
+                !Enum.IsDefined(typeof(TldRuleDivisionFilter), configuredFilter))
+            {
+                var validValues = string.Join(", ", Enum.GetNames(typeof(TldRuleDivisionFilter)));
+
+                throw new InvalidOperationException($"The configuration value '{configuredValue}' of {configurationKey} is not valid, valid values are {validValues}");
+            }
+
+            return configuredFilter;
         }
     }
 }
