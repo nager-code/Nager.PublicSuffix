@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
@@ -8,6 +9,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest.RuleProviders
@@ -16,6 +18,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
     public class CachedHttpRuleProviderTest
     {
         private const string DefaultDataUrl = "https://publicsuffix.org/list/public_suffix_list.dat";
+
+        public TestContext TestContext { get; set; }
 
         private const string RuleData = """
             // ===BEGIN ICANN DOMAINS===
@@ -55,9 +59,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var cacheProvider = CreateCacheProvider(isCacheValid: false);
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             CollectionAssert.AreEqual(new[] { DefaultDataUrl }, httpMessageHandler.RequestUrls);
             cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
             cacheProvider.Verify(x => x.GetAsync(), Times.Never);
@@ -75,9 +78,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var cacheProvider = CreateCacheProvider(isCacheValid: true, cachedData: RuleData);
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             Assert.IsEmpty(httpMessageHandler.RequestUrls);
             cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
 
@@ -93,9 +95,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var cacheProvider = CreateCacheProvider(isCacheValid: true, cachedData: "outdated");
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync(ignoreCache: true);
+            await ruleProvider.BuildAsync(ignoreCache: true);
 
-            Assert.IsTrue(buildSuccessful);
             Assert.HasCount(1, httpMessageHandler.RequestUrls);
             cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
             cacheProvider.Verify(x => x.GetAsync(), Times.Never);
@@ -105,46 +106,102 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(HttpStatusCode.NotFound)]
         [DataRow(HttpStatusCode.InternalServerError)]
         [DataRow(HttpStatusCode.ServiceUnavailable)]
-        public async Task BuildAsync_DownloadFailsWithStatusCode_ReturnsFalse(HttpStatusCode statusCode)
+        public async Task BuildAsync_DownloadFailsWithStatusCode_ThrowsRuleLoadException(HttpStatusCode statusCode)
         {
             var httpMessageHandler = StubHttpMessageHandler.WithStatusCode(statusCode);
             using var httpClient = new HttpClient(httpMessageHandler);
             var cacheProvider = CreateCacheProvider(isCacheValid: false);
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            Assert.IsFalse(buildSuccessful);
+            //The cause must be visible without a logger
+            Assert.Contains($"StatusCode:{(int)statusCode}", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
             cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
         }
 
         [TestMethod]
-        public async Task BuildAsync_DownloadFailsWithException_ReturnsFalse()
+        public async Task BuildAsync_DownloadFailsWithException_ThrowsRuleLoadException()
         {
             var httpMessageHandler = StubHttpMessageHandler.WithException(new HttpRequestException("No network"));
             using var httpClient = new HttpClient(httpMessageHandler);
             var cacheProvider = CreateCacheProvider(isCacheValid: false);
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            Assert.IsFalse(buildSuccessful);
+            Assert.IsInstanceOfType<HttpRequestException>(exception.InnerException);
+            Assert.Contains("No network", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
             cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
         }
 
         [TestMethod]
-        public async Task BuildAsync_EmptyCache_ReturnsFalse()
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("// a cache without a rule")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_ValidCacheWithUnusableData_DownloadsRules(string cachedData)
         {
-            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
-            var cacheProvider = CreateCacheProvider(isCacheValid: true, cachedData: null);
+            //A cache that was filled with unusable data must not block the provider until the cache expires
+            var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
+            using var httpClient = new HttpClient(httpMessageHandler);
+            var cacheProvider = CreateCacheProvider(isCacheValid: true, cachedData: cachedData);
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsFalse(buildSuccessful);
+            Assert.HasCount(1, httpMessageHandler.RequestUrls);
+            cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("// a response without a rule")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("<html>\n<head><title>Login</title></head>\n</html>")]
+        [DataRow("{\"error\":\"not found\"}")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_UnusableResponse_IsNotStoredInCache(string content)
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(content));
+            var cacheProvider = CreateCacheProvider(isCacheValid: false);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_CacheCannotBeWritten_LoadsRules()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            var cacheProvider = CreateCacheProvider(isCacheValid: false);
+            cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>())).ThrowsAsync(new IOException("Disk full"));
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            await ruleProvider.BuildAsync();
+
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_Canceled_ThrowsOperationCanceledException()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            var cacheProvider = CreateCacheProvider(isCacheValid: false);
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
         }
 
         [TestMethod]
@@ -156,9 +213,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var configuration = ConfigurationHelper.Create("DataUrl", "https://example.com/custom_list.dat");
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient, configuration);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             CollectionAssert.AreEqual(new[] { "https://example.com/custom_list.dat" }, httpMessageHandler.RequestUrls);
         }
 
@@ -171,9 +227,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
 
             var ruleProvider = new CachedHttpRuleProvider(logger.Object, configuration, cacheProvider.Object, httpClient);
-            var buildSuccessful = await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
 
-            Assert.IsTrue(buildSuccessful);
             Assert.AreSame(cacheProvider.Object, ruleProvider.CacheProvider);
 
             var domainParser = new DomainParser(ruleProvider);
@@ -193,16 +248,19 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
 
                 var ruleProvider1 = new CachedHttpRuleProvider(cacheProvider, httpClient);
-                Assert.IsTrue(await ruleProvider1.BuildAsync());
+                await ruleProvider1.BuildAsync();
+
                 Assert.HasCount(1, httpMessageHandler.RequestUrls);
                 Assert.IsTrue(cacheProvider.IsCacheValid());
                 Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
 
                 var ruleProvider2 = new CachedHttpRuleProvider(cacheProvider, httpClient, tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);
-                Assert.IsTrue(await ruleProvider2.BuildAsync());
+                await ruleProvider2.BuildAsync();
+
                 Assert.HasCount(1, httpMessageHandler.RequestUrls);
 
-                Assert.IsTrue(await ruleProvider2.BuildAsync(ignoreCache: true));
+                await ruleProvider2.BuildAsync(ignoreCache: true);
+
                 Assert.HasCount(2, httpMessageHandler.RequestUrls);
 
                 Assert.AreEqual("test.blogspot.com", new DomainParser(ruleProvider1).Parse("www.test.blogspot.com")?.RegistrableDomain);
@@ -230,8 +288,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
 
-                Assert.IsTrue(await ruleProvider.BuildAsync());
-                Assert.IsTrue(await ruleProvider.BuildAsync());
+                await ruleProvider.BuildAsync();
+                await ruleProvider.BuildAsync();
+
                 Assert.HasCount(2, httpMessageHandler.RequestUrls);
                 Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
             }
@@ -253,15 +312,230 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
 
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
-                Assert.IsTrue(await ruleProvider.BuildAsync());
+                await ruleProvider.BuildAsync();
                 var domainDataStructure = ruleProvider.GetDomainDataStructure();
 
                 statusCode = HttpStatusCode.ServiceUnavailable;
 
-                Assert.IsFalse(await ruleProvider.BuildAsync(ignoreCache: true));
+                await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
                 Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
                 Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
                 Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("// a response without a rule")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("{\"error\":\"not found\"}")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_StreamingCacheUnusableResponse_KeepsCacheAndRules(string content)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var responseContent = RuleData;
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseContent) }));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                responseContent = content;
+
+                await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        public async Task BuildAsync_StreamingCacheUnusableResponse_AsksServerAgain(string content)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var responseContent = content;
+                var httpMessageHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseContent) });
+                using var httpClient = new HttpClient(httpMessageHandler);
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+                Assert.IsFalse(cacheProvider.IsCacheValid());
+                Assert.IsEmpty(Directory.GetFiles(cachePath));
+
+                //The next call must not be answered with the unusable data
+                responseContent = RuleData;
+
+                await ruleProvider.BuildAsync();
+
+                Assert.HasCount(2, httpMessageHandler.RequestUrls);
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_StreamingCacheWithUnusableData_DownloadsRules(string cachedData)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                //A cache file that was written by a previous version without validation
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+                await cacheProvider.SetAsync(cachedData);
+                Assert.IsTrue(cacheProvider.IsCacheValid());
+
+                var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
+                using var httpClient = new HttpClient(httpMessageHandler);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+
+                Assert.HasCount(1, httpMessageHandler.RequestUrls);
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheCompleteList_MatchesLocalFile()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                //The complete list is larger than every buffer, lines are split between the chunks
+                var ruleData = await File.ReadAllTextAsync(PublicSuffixListSnapshot.FilePath, this.TestContext.CancellationToken);
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+                Assert.AreEqual(ruleData, await cacheProvider.GetAsync());
+                RuleProviderAssert.HasSameRules(PublicSuffixListSnapshot.RuleProvider, ruleProvider);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        //A custom cache provider can read the data in any way, the rules must be complete in every case
+        [TestMethod]
+        [DataRow(ReadMode.ReadToEnd)]
+        [DataRow(ReadMode.ReadLine)]
+        [DataRow(ReadMode.SingleCharacter)]
+        [DataRow(ReadMode.PeekAndRead)]
+        [DataRow(ReadMode.SmallBlocks)]
+        [DataRow(ReadMode.SynchronousBlocks)]
+        [DataRow(ReadMode.OnlyFirstBlock)]
+        [DataRow(ReadMode.Nothing)]
+        public async Task BuildAsync_CustomStreamingCache_LoadsAllRules(ReadMode readMode)
+        {
+            var ruleData = await File.ReadAllTextAsync(PublicSuffixListSnapshot.FilePath, this.TestContext.CancellationToken);
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
+            var cacheProvider = new InMemoryStreamingCacheProvider(readMode);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+            RuleProviderAssert.HasSameRules(PublicSuffixListSnapshot.RuleProvider, ruleProvider);
+
+            if (readMode != ReadMode.ReadLine && readMode != ReadMode.OnlyFirstBlock && readMode != ReadMode.Nothing)
+            {
+                Assert.AreEqual(ruleData, cacheProvider.Data);
+            }
+        }
+
+        [TestMethod]
+        [DataRow(ReadMode.ReadToEnd, "")]
+        [DataRow(ReadMode.ReadToEnd, "<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow(ReadMode.ReadLine, "<!DOCTYPE html>\n<html><body>Service Unavailable</body></html>")]
+        [DataRow(ReadMode.SingleCharacter, "// a response without a rule")]
+        [DataRow(ReadMode.PeekAndRead, "")]
+        [DataRow(ReadMode.PeekAndRead, "com\nfoo..bar")]
+        [DataRow(ReadMode.SmallBlocks, "com\nfoo..bar\n")]
+        [DataRow(ReadMode.SynchronousBlocks, "{\"error\":\"not found\"}")]
+        [DataRow(ReadMode.OnlyFirstBlock, "com\nco.uk\nfoo..bar\n")]
+        [DataRow(ReadMode.Nothing, "")]
+        public async Task BuildAsync_CustomStreamingCacheUnusableResponse_IsNotStoredInCache(ReadMode readMode, string content)
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(content));
+            var cacheProvider = new InMemoryStreamingCacheProvider(readMode);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+
+            if (readMode != ReadMode.OnlyFirstBlock && readMode != ReadMode.Nothing)
+            {
+                //The cache provider received an exception instead of the end of the data
+                Assert.IsNull(cacheProvider.Data);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheCannotBeWritten_LoadsRules()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.SmallBlocks) { FailOnWrite = true };
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+            await ruleProvider.BuildAsync();
+
+            Assert.IsNull(cacheProvider.Data);
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            Assert.AreEqual("test.blogspot.com", new DomainParser(ruleProvider).Parse("www.test.blogspot.com")?.RegistrableDomain);
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheCanceled_ThrowsOperationCanceledException()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+                using var cancellationTokenSource = new CancellationTokenSource();
+                cancellationTokenSource.Cancel();
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+
+                Assert.IsEmpty(Directory.GetFiles(cachePath));
             }
             finally
             {
@@ -286,9 +560,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
 
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
-                var buildSuccessful = await ruleProvider.BuildAsync();
+                await ruleProvider.BuildAsync();
 
-                Assert.IsTrue(buildSuccessful);
                 Assert.IsTrue(cacheProvider.IsCacheValid());
 
                 var domainParser = new DomainParser(ruleProvider);

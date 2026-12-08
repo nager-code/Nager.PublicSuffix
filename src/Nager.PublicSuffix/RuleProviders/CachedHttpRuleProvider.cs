@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Extensions;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleParsers;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using System;
 using System.IO;
@@ -82,104 +83,163 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
-        public override async Task<bool> BuildAsync(
+        /// <remarks>
+        /// The downloaded data is validated before it is stored in the cache, data without a rule or with an invalid rule
+        /// (for example a html error page) never replaces the content of the cache.
+        /// If the content of a valid cache cannot be used, the data is downloaded again.
+        /// </remarks>
+        public override async Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
-            {
-                return await this.BuildStreamingAsync(streamingCacheProvider, ignoreCache, cancellationToken).ConfigureAwait(false);
-            }
-
-            string? ruleData;
-            if (this._cacheProvider.IsCacheValid() && ignoreCache == false)
+            if (ignoreCache == false && this._cacheProvider.IsCacheValid())
             {
                 this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
-                ruleData = await this._cacheProvider.GetAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
 
-                try
+                if (await this.TryBuildFromCacheAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    ruleData = await this.LoadFromUrlAsync(this._dataFileUrl, cancellationToken).ConfigureAwait(false);
-                    await this._cacheProvider.SetAsync(ruleData).ConfigureAwait(false);
+                    return;
                 }
-                catch (Exception exception)
-                {
-                    this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
-                    return false;
-                }
+                this._logger.LogWarning($"{nameof(BuildAsync)} - The data of the cache cannot be used");
             }
 
-            if (string.IsNullOrEmpty(ruleData))
+            this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+
+            try
             {
-                return false;
+                await this.BuildFromUrlAsync(cancellationToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                //A cancellation by the caller is not a failure of the download
+                throw;
+            }
+            catch (RuleLoadException exception)
+            {
+                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
-            using var reader = new StringReader(ruleData!);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
-            return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
+                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
+            }
         }
 
         /// <summary>
-        /// The download is written directly into the cache and the rules are parsed directly from the cache,
-        /// the public suffix list is never completely in memory
+        /// Build the rules with the data of the cache
         /// </summary>
-        private async Task<bool> BuildStreamingAsync(
-            IStreamingCacheProvider cacheProvider,
-            bool ignoreCache,
-            CancellationToken cancellationToken)
+        /// <returns><c>false</c> if the cache has no data or the data is not a valid public suffix list</returns>
+        private async Task<bool> TryBuildFromCacheAsync(CancellationToken cancellationToken)
         {
-            if (cacheProvider.IsCacheValid() && ignoreCache == false)
+            try
             {
-                this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
-            }
-            else
-            {
-                this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
-
-                try
+                if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
                 {
-                    using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
+                    //The rules are parsed directly from the cache, the public suffix list is never completely in memory
+                    using var cacheReader = await streamingCacheProvider.GetReaderAsync().ConfigureAwait(false);
+                    if (cacheReader == null)
                     {
-                        throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
+                        return false;
                     }
 
-                    using var responseReader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
-                    await cacheProvider.SetAsync(responseReader, cancellationToken).ConfigureAwait(false);
+                    return await base.CreateDomainDataStructureAsync(cacheReader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception exception)
-                {
-                    this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
+                var ruleData = await this._cacheProvider.GetAsync().ConfigureAwait(false);
+                if (string.IsNullOrEmpty(ruleData))
+                {
                     return false;
                 }
-            }
 
-            using var cacheReader = await cacheProvider.GetReaderAsync().ConfigureAwait(false);
-            if (cacheReader == null)
+                using var reader = new StringReader(ruleData!);
+
+                return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is RuleLoadException || exception is IOException || exception is UnauthorizedAccessException)
             {
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the cache");
+
                 return false;
             }
-
-            return await base.CreateDomainDataStructureAsync(cacheReader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
         }
 
-        private async Task<string> LoadFromUrlAsync(
-            string url,
-            CancellationToken cancellationToken)
+        /// <summary>
+        /// Build the rules with the data of the url and store the data in the cache
+        /// </summary>
+        private async Task BuildFromUrlAsync(CancellationToken cancellationToken)
         {
-            using var response = await this._httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                throw new RuleLoadException($"Cannot load file from {url} StatusCode:{(int)response.StatusCode}");
+                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
             }
 
-            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
+            {
+                await this.BuildFromResponseAsync(response, streamingCacheProvider, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var ruleData = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+            //Validate the data before it is stored in the cache
+            using var reader = new StringReader(ruleData);
+            if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
+            {
+                throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
+            }
+
+            try
+            {
+                await this._cacheProvider.SetAsync(ruleData).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                //The rules are loaded, a failure of the cache must not make them unusable
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
+            }
+        }
+
+        /// <summary>
+        /// The rules are parsed while the response is written into the cache, the public suffix list is never completely in memory.
+        /// The cache provider receives an exception instead of the end of the data if the data is not valid.
+        /// </summary>
+        private async Task BuildFromResponseAsync(
+            HttpResponseMessage response,
+            IStreamingCacheProvider cacheProvider,
+            CancellationToken cancellationToken)
+        {
+            var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
+
+            using var ruleParser = new TldRuleStreamParser(this._tldRuleDivisionFilter, domainDataStructure.AddRule);
+            using var responseReader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
+            using var validatingReader = new RuleValidatingTextReader(responseReader, ruleParser, this._dataFileUrl);
+
+            try
+            {
+                try
+                {
+                    await cacheProvider.SetAsync(validatingReader, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (!validatingReader.HasFailed && (exception is IOException || exception is UnauthorizedAccessException))
+                {
+                    //The download is intact, a failure of the cache must not make the rules unusable
+                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
+                }
+
+                //A cache provider does not have to read the data up to the end
+                await validatingReader.ReadToCompletionAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (FormatException exception)
+            {
+                throw new RuleLoadException($"The data from {this._dataFileUrl} contains an invalid rule. {exception.Message}", exception);
+            }
+
+            base.SetDomainDataStructure(domainDataStructure);
         }
     }
 }

@@ -129,6 +129,23 @@ var domainParser = new DomainParser(ruleProvider);
 var domainInfo = domainParser.Parse("example.com");
 ```
 
+### Handle a failure on loading the rules
+
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+
+```cs
+try
+{
+    await ruleProvider.BuildAsync();
+}
+catch (RuleLoadException exception)
+{
+    //exception.Message = "Cannot load file from https://publicsuffix.org/list/public_suffix_list.dat StatusCode:503"
+}
+```
+
+The `CachedHttpRuleProvider` validates a download before it is stored in the cache, an error page of a proxy or an empty response never replaces the cached list.
+
 ### Use only ICANN Rules
 ```cs
 var ruleProvider = new SimpleHttpRuleProvider(tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);

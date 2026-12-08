@@ -72,3 +72,18 @@ var isValid = domainParser.IsValidDomain("sub.test.unlisted");
 ### Invalid domains
 
 `Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters or an ip address. It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
+
+### Handle a Failure on Loading the Rules
+
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+
+```cs
+try
+{
+    await ruleProvider.BuildAsync();
+}
+catch (RuleLoadException exception)
+{
+    //exception.Message = "Cannot load file from https://publicsuffix.org/list/public_suffix_list.dat StatusCode:503"
+}
+```

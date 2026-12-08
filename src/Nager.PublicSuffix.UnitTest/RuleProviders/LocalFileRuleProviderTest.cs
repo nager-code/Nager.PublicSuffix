@@ -1,9 +1,11 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest.RuleProviders
@@ -16,8 +18,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             var ruleProvider = new LocalFileRuleProvider(PublicSuffixListSnapshot.FilePath);
 
-            var buildSuccessful = await ruleProvider.BuildAsync();
-            Assert.IsTrue(buildSuccessful);
+            await ruleProvider.BuildAsync();
 
             var domainDataStructure = ruleProvider.GetDomainDataStructure();
 
@@ -35,11 +36,60 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         }
 
         [TestMethod]
-        public async Task BuildAsync_FileDoesNotExist_ThrowsFileNotFoundException()
+        public async Task BuildAsync_FileDoesNotExist_ThrowsRuleLoadException()
         {
             var ruleProvider = new LocalFileRuleProvider("file_does_not_exist.dat");
 
-            await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => ruleProvider.BuildAsync());
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<FileNotFoundException>(exception.InnerException);
+            Assert.Contains("file_does_not_exist.dat", exception.Message);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_DirectoryDoesNotExist_ThrowsRuleLoadException()
+        {
+            var ruleProvider = new LocalFileRuleProvider(Path.Combine("directory_does_not_exist", "rules.dat"));
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<DirectoryNotFoundException>(exception.InnerException);
+        }
+
+        [TestMethod]
+        [DataRow("com\nfoo..bar\n")]
+        [DataRow("<!DOCTYPE html>\n<html><body>Not Found</body></html>")]
+        public async Task BuildAsync_FileWithInvalidRule_ThrowsRuleLoadException(string content)
+        {
+            var filePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}.dat");
+            File.WriteAllText(filePath, content);
+
+            try
+            {
+                var ruleProvider = new LocalFileRuleProvider(filePath);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+                Assert.IsInstanceOfType<FormatException>(exception.InnerException);
+                Assert.IsNull(ruleProvider.GetDomainDataStructure());
+            }
+            finally
+            {
+                File.Delete(filePath);
+            }
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_Canceled_ThrowsOperationCanceledException()
+        {
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            var ruleProvider = new LocalFileRuleProvider(PublicSuffixListSnapshot.FilePath);
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
         [TestMethod]
@@ -52,8 +102,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             {
                 var ruleProvider = new LocalFileRuleProvider(filePath);
 
-                var buildSuccessful = await ruleProvider.BuildAsync();
-                Assert.IsTrue(buildSuccessful);
+                await ruleProvider.BuildAsync();
 
                 var domainDataStructure = ruleProvider.GetDomainDataStructure();
 

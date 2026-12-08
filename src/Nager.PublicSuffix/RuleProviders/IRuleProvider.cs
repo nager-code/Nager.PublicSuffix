@@ -16,8 +16,13 @@ namespace Nager.PublicSuffix.RuleProviders
         /// If set to <c>true</c>, bypasses the cached data — only applicable when the provider supports caching.
         /// </param>
         /// <param name="cancellationToken">Token to cancel the operation.</param>
-        /// <returns><c>true</c> if the rules were successfully built; otherwise, <c>false</c>.</returns>
-        Task<bool> BuildAsync(
+        /// <remarks>If the rules cannot be loaded, the rules of a previous successful call are kept.</remarks>
+        /// <exception cref="Exceptions.RuleLoadException">
+        /// The rules cannot be loaded (source not available, no rule or an invalid rule in the data),
+        /// the cause is available via <see cref="System.Exception.InnerException"/>.
+        /// </exception>
+        /// <exception cref="System.OperationCanceledException">The operation was canceled via <paramref name="cancellationToken"/>.</exception>
+        Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default);
 

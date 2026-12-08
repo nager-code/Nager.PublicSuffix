@@ -74,7 +74,7 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
-        public override async Task<bool> BuildAsync(
+        public override async Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
@@ -91,13 +91,27 @@ namespace Nager.PublicSuffix.RuleProviders
 
                 using var reader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
 
-                return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
+                if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
+                }
             }
-            catch (Exception exception) when (exception is not FormatException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                //A cancellation by the caller is not a failure of the download
+                throw;
+            }
+            catch (RuleLoadException exception)
             {
                 this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
-                return false;
+                throw;
+            }
+            catch (Exception exception)
+            {
+                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+
+                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
             }
         }
     }
