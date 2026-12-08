@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Nager.PublicSuffix.DomainNormalizers
 {
@@ -64,10 +63,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
             partlyNormalizedDomain = host;
             var normalizedHost = DomainNormalizerHelper.RemoveTrailingDot(uri.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped)); //Normalize punycode
 
-            return normalizedHost
-                .Split('.')
-                .Reverse()
-                .ToList();
+            return DomainNormalizerHelper.SplitIntoLabelsInReverseOrder(normalizedHost);
         }
     }
 }

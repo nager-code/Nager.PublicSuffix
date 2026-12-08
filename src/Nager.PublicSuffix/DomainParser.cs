@@ -4,7 +4,6 @@ using Nager.PublicSuffix.RuleProviders;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 
 namespace Nager.PublicSuffix
 {
@@ -50,10 +49,7 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            var parts = normalizedHost
-                .Split('.')
-                .Reverse()
-                .ToList();
+            var parts = DomainNormalizerHelper.SplitIntoLabelsInReverseOrder(normalizedHost);
 
             return this.GetDomainFromParts(partlyNormalizedDomain, parts);
         }
@@ -132,7 +128,7 @@ namespace Nager.PublicSuffix
             }
 
             // An empty label is not allowed, for example "sub..example.com"
-            if (parts == null || parts.Count == 0 || parts.Any(x => x.Equals(string.Empty)))
+            if (parts == null || parts.Count == 0 || ContainsEmptyLabel(parts))
             {
                 return null;
             }
@@ -148,15 +144,7 @@ namespace Nager.PublicSuffix
                 throw new InvalidOperationException("The DomainDataStructure of the rule provider has no rule at its root, the root requires the rule *");
             }
 
-            var matches = new List<TldRule>();
-            this.FindMatches(parts, domainDataStructure, matches);
-
-            // Sort so exceptions are first, then by biggest label count (with wildcards at bottom) 
-            var sortedMatches = matches.OrderByDescending(x => x.Type == TldRuleType.WildcardException ? 1 : 0)
-                .ThenByDescending(x => x.LabelCount)
-                .ThenByDescending(x => x.Name, StringComparer.Ordinal);
-
-            var winningRule = sortedMatches.FirstOrDefault();
+            var winningRule = FindWinningRule(parts, 0, domainDataStructure, null);
             if (winningRule == null)
             {
                 return null;
@@ -214,31 +202,89 @@ namespace Nager.PublicSuffix
             return hostNameType == UriHostNameType.IPv4 || hostNameType == UriHostNameType.IPv6;
         }
 
-        private void FindMatches(
-            IEnumerable<string> parts,
-            DomainDataStructure domainDataStructure,
-            List<TldRule> matches)
+        private static bool ContainsEmptyLabel(List<string> parts)
         {
-            if (domainDataStructure.TldRule != null)
+            for (var i = 0; i < parts.Count; i++)
             {
-                matches.Add(domainDataStructure.TldRule);
+                if (parts[i].Length == 0)
+                {
+                    return true;
+                }
             }
 
-            var part = parts.FirstOrDefault();
+            return false;
+        }
+
+        /// <summary>
+        /// Finds the prevailing rule of all rules that match the labels
+        /// </summary>
+        /// <remarks>
+        /// The rules are compared while the tree is traversed, no list of the matching rules is created and sorted.
+        /// </remarks>
+        /// <param name="parts">The labels of the domain in reverse order</param>
+        /// <param name="index">The index of the label that belongs to the children of <paramref name="domainDataStructure"/></param>
+        /// <param name="domainDataStructure">The node of the tree</param>
+        /// <param name="winningRule">The prevailing rule of the nodes that are already visited</param>
+        /// <returns>The prevailing rule, or null if no rule matches</returns>
+        private static TldRule? FindWinningRule(
+            List<string> parts,
+            int index,
+            DomainDataStructure domainDataStructure,
+            TldRule? winningRule)
+        {
+            var tldRule = domainDataStructure.TldRule;
+            if (tldRule != null && (winningRule == null || PrevailsOver(tldRule, winningRule)))
+            {
+                winningRule = tldRule;
+            }
+
+            if (index >= parts.Count)
+            {
+                return winningRule;
+            }
+
+            var part = parts[index];
             if (string.IsNullOrEmpty(part))
             {
-                return;
+                return winningRule;
             }
 
-            if (domainDataStructure.TryGetNested(part!, out DomainDataStructure? nestedDomainDataStructure))
+            if (domainDataStructure.TryGetNested(part, out DomainDataStructure? nestedDomainDataStructure))
             {
-                this.FindMatches(parts.Skip(1), nestedDomainDataStructure!, matches);
+                winningRule = FindWinningRule(parts, index + 1, nestedDomainDataStructure, winningRule);
             }
 
             if (domainDataStructure.TryGetNested("*", out nestedDomainDataStructure))
             {
-                this.FindMatches(parts.Skip(1), nestedDomainDataStructure!, matches);
+                winningRule = FindWinningRule(parts, index + 1, nestedDomainDataStructure, winningRule);
             }
+
+            return winningRule;
+        }
+
+        /// <summary>
+        /// Determines whether <paramref name="tldRule"/> prevails over <paramref name="winningRule"/>
+        /// </summary>
+        /// <remarks>
+        /// An exception rule prevails over every other rule, then the rule with the most labels prevails.
+        /// The name is only compared so the result does not depend on the order of the rules.
+        /// </remarks>
+        private static bool PrevailsOver(TldRule tldRule, TldRule winningRule)
+        {
+            var isException = tldRule.Type == TldRuleType.WildcardException;
+            var winningRuleIsException = winningRule.Type == TldRuleType.WildcardException;
+
+            if (isException != winningRuleIsException)
+            {
+                return isException;
+            }
+
+            if (tldRule.LabelCount != winningRule.LabelCount)
+            {
+                return tldRule.LabelCount > winningRule.LabelCount;
+            }
+
+            return string.CompareOrdinal(tldRule.Name, winningRule.Name) > 0;
         }
     }
 }

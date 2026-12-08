@@ -1,4 +1,5 @@
 ﻿using Nager.PublicSuffix.Extensions;
+using System.Collections.Generic;
 
 namespace Nager.PublicSuffix.DomainNormalizers
 {
@@ -11,6 +12,8 @@ namespace Nager.PublicSuffix.DomainNormalizers
         private const char IdeographicFullStop = '\u3002';
         private const char FullwidthFullStop = '\uff0e';
         private const char HalfwidthIdeographicFullStop = '\uff61';
+
+        private static readonly char[] UnicodeLabelSeparators = [IdeographicFullStop, FullwidthFullStop, HalfwidthIdeographicFullStop];
 
         /// <summary>
         /// Checks if the character separates two labels, a full stop or one of the label separators of IDNA
@@ -32,7 +35,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
         /// <returns>The domain with <c>.</c> as only label separator</returns>
         public static string ReplaceUnicodeLabelSeparators(string domain)
         {
-            if (domain.IndexOfAny([IdeographicFullStop, FullwidthFullStop, HalfwidthIdeographicFullStop]) < 0)
+            if (domain.IndexOfAny(UnicodeLabelSeparators) < 0)
             {
                 return domain;
             }
@@ -41,6 +44,40 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 .Replace(IdeographicFullStop, '.')
                 .Replace(FullwidthFullStop, '.')
                 .Replace(HalfwidthIdeographicFullStop, '.');
+        }
+
+        /// <summary>
+        /// Splits the domain at the dots into its labels, the labels are returned in reverse order (<c>com</c>, <c>example</c>, <c>www</c>)
+        /// </summary>
+        /// <remarks>An empty label is part of the result (<c>sub..example.com</c>), an empty domain gives one empty label.</remarks>
+        /// <param name="domain"></param>
+        /// <returns>The labels of the domain, the label of the top level domain first</returns>
+        public static List<string> SplitIntoLabelsInReverseOrder(string domain)
+        {
+            var labelCount = 1;
+            for (var i = 0; i < domain.Length; i++)
+            {
+                if (domain[i] == '.')
+                {
+                    labelCount++;
+                }
+            }
+
+            var labels = new List<string>(labelCount);
+
+            var labelEnd = domain.Length;
+            for (var i = domain.Length - 1; i >= 0; i--)
+            {
+                if (domain[i] == '.')
+                {
+                    labels.Add(domain.Substring(i + 1, labelEnd - i - 1));
+                    labelEnd = i;
+                }
+            }
+
+            labels.Add(domain.Substring(0, labelEnd));
+
+            return labels;
         }
 
         /// <summary>

@@ -77,34 +77,59 @@ namespace Nager.PublicSuffix
                 throw new ArgumentNullException(nameof(tldRule));
             }
 
-            var labels = fullyQualifiedDomainName.Split('.');
-
             //For a wildcard exception rule the public suffix is the rule without its left-most label
             var publicSuffixLabelCount = tldRule.LabelCount;
-            if (labels.Length < publicSuffixLabelCount)
+
+            //The values are parts of the domain, the position of the dots is sufficient to get them (no array of the labels is required)
+            //The index of the dot in front of the public suffix, -1 if the domain is the public suffix
+            var publicSuffixSeparatorIndex = fullyQualifiedDomainName.Length;
+            for (var i = 0; i < publicSuffixLabelCount; i++)
             {
-                throw new ArgumentException($"The domain {fullyQualifiedDomainName} has fewer labels than the public suffix of the rule {tldRule.Name}", nameof(fullyQualifiedDomainName));
+                if (publicSuffixSeparatorIndex < 0)
+                {
+                    throw new ArgumentException($"The domain {fullyQualifiedDomainName} has fewer labels than the public suffix of the rule {tldRule.Name}", nameof(fullyQualifiedDomainName));
+                }
+
+                publicSuffixSeparatorIndex = LastIndexOfDot(fullyQualifiedDomainName, publicSuffixSeparatorIndex);
             }
 
             this.FullyQualifiedDomainName = fullyQualifiedDomainName;
             this.TopLevelDomainRule = tldRule;
-            this.TopLevelDomain = string.Join(".", labels, labels.Length - publicSuffixLabelCount, publicSuffixLabelCount);
 
-            if (labels.Length == publicSuffixLabelCount)
+            if (publicSuffixSeparatorIndex < 0)
             {
                 //The domain is a public suffix itself, it has no registrable domain
+                this.TopLevelDomain = fullyQualifiedDomainName;
                 return;
             }
 
-            var domainIndex = labels.Length - publicSuffixLabelCount - 1;
+            this.TopLevelDomain = publicSuffixSeparatorIndex == fullyQualifiedDomainName.Length
+                ? string.Empty
+                : fullyQualifiedDomainName.Substring(publicSuffixSeparatorIndex + 1);
 
-            this.Domain = labels[domainIndex];
-            this.RegistrableDomain = string.Join(".", labels, domainIndex, publicSuffixLabelCount + 1);
+            //The label in front of the public suffix
+            var domainStartIndex = LastIndexOfDot(fullyQualifiedDomainName, publicSuffixSeparatorIndex) + 1;
 
-            if (domainIndex > 0)
+            this.Domain = fullyQualifiedDomainName.Substring(domainStartIndex, publicSuffixSeparatorIndex - domainStartIndex);
+            this.RegistrableDomain = fullyQualifiedDomainName.Substring(domainStartIndex);
+
+            if (domainStartIndex > 0)
             {
-                this.Subdomain = string.Join(".", labels, 0, domainIndex);
+                this.Subdomain = fullyQualifiedDomainName.Substring(0, domainStartIndex - 1);
             }
+        }
+
+        /// <summary>
+        /// Returns the index of the last dot in front of <paramref name="endIndex"/>, or -1 if there is no dot
+        /// </summary>
+        private static int LastIndexOfDot(string value, int endIndex)
+        {
+            if (endIndex <= 0)
+            {
+                return -1;
+            }
+
+            return value.LastIndexOf('.', endIndex - 1, endIndex);
         }
     }
 }
