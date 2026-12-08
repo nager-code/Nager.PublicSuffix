@@ -20,6 +20,7 @@ namespace Nager.PublicSuffix
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
         /// or null if there is no domain (empty, leading dot, ip address or only a top level domain that is not part of the list).
         /// </returns>
+        /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         DomainInfo? Parse(string fullyQualifiedDomainName);
 
         /// <summary>
@@ -34,6 +35,7 @@ namespace Nager.PublicSuffix
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,
         /// or null if the host is an ip address or only a top level domain that is not part of the list.
         /// </returns>
+        /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         DomainInfo? Parse(Uri fullyQualifiedDomainName);
 
         /// <summary>
@@ -42,19 +44,17 @@ namespace Nager.PublicSuffix
         /// <param name="fullyQualifiedDomainName">The fully qualified domain name (FQDN) to check</param>
         /// <remarks>A domain is only valid if its top level domain is part of the Public Suffix List.</remarks>
         /// <returns><strong>True</strong> if the <paramref name="fullyQualifiedDomainName"/> is valid; otherwise, <strong>false</strong>.</returns>
+        /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         bool IsValidDomain(string fullyQualifiedDomainName);
-
-#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
 
         /// <summary>
         /// Attempts to parse a fully qualified domain name (FQDN) and extract its components.
         /// </summary>
         /// <param name="fullyQualifiedDomainName">The fully qualified domain name (FQDN) to parse</param>
         /// <param name="domainInfo">When successful, contains details about the domain, such as the TopLevelDomain, Subdomain, and RegistrableDomain; otherwise, null.</param>
+        /// <remarks>Succeeds for the same domains as <see cref="IsValidDomain"/>, the top level domain must be part of the Public Suffix List.</remarks>
         /// <returns>True if the FQDN was successfully parsed; false if the TopLevelDomain is invalid or parsing fails.</returns>
+        /// <exception cref="InvalidOperationException">The rules of the rule provider are not loaded.</exception>
         bool TryParse(string fullyQualifiedDomainName, [NotNullWhen(true)] out DomainInfo? domainInfo);
-
-#endif
-
     }
 }

@@ -314,18 +314,49 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
         }
 
         [TestMethod]
+        [DataRow("ripe.net")]
+        [DataRow("sub.ripe.net")]
+        [DataRow("SUB.RIPE.NET")]
+        [DataRow("a.b.test.co.uk")]
+        [DataRow("sub.test1.test2.sch.uk")]
+        [DataRow("sub.www.ck")]
+        public void TryParse_WithValidDomain_ReturnsSameResultAsParse(string domain)
+        {
+            var expectedDomainInfo = this._domainParser.Parse(domain);
+
+            var success = this._domainParser.TryParse(domain, out var domainInfo);
+
+            Assert.IsTrue(success);
+            Assert.IsTrue(this._domainParser.IsValidDomain(domain));
+            Assert.IsNotNull(expectedDomainInfo);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedDomainInfo.FullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedDomainInfo.RegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedDomainInfo.TopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(expectedDomainInfo.Domain, domainInfo.Domain);
+            Assert.AreEqual(expectedDomainInfo.Subdomain, domainInfo.Subdomain);
+            Assert.AreSame(expectedDomainInfo.TopLevelDomainRule, domainInfo.TopLevelDomainRule);
+        }
+
+        [TestMethod]
         [DataRow(null)]
         [DataRow("")]
         [DataRow("ripe.86aa")]
         [DataRow("https://ripe.net")]
         [DataRow(".ripe.net")]
+        [DataRow("sub..ripe.net")]
         [DataRow("net")]
+        [DataRow("co.uk")]
+        [DataRow("test.sch.uk")]
+        [DataRow("sub.test.unlisted")]
+        [DataRow("192.168.1.2")]
         public void TryParse_WithInvalidDomain_ReturnsFalse(string domain)
         {
             var success = this._domainParser.TryParse(domain, out var domainInfo);
 
             Assert.IsFalse(success);
             Assert.IsNull(domainInfo);
+            Assert.IsFalse(this._domainParser.IsValidDomain(domain));
         }
     }
 }
