@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nager.PublicSuffix.Extensions;
+using System;
 
 namespace Nager.PublicSuffix.Models
 {
@@ -120,7 +121,8 @@ namespace Nager.PublicSuffix.Models
                     continue;
                 }
 
-                if (!IsValidLabelCharacter(character))
+                //Characters like < or { show that the data is not a Public Suffix List, for example a html page
+                if (!character.IsValidLabelCharacter())
                 {
                     throw new FormatException($"Rule contains invalid character '{character}'");
                 }
@@ -141,24 +143,6 @@ namespace Nager.PublicSuffix.Models
             {
                 throw new FormatException("Wildcard is only allowed as left-most label");
             }
-        }
-
-        /// <summary>
-        /// A label consists of letters, digits, hyphens and underscores, all characters outside of ASCII are accepted (IDN).
-        /// Other characters like <c>&lt;</c> or <c>{</c> show that the data is not a Public Suffix List, for example a html page.
-        /// </summary>
-        private static bool IsValidLabelCharacter(char character)
-        {
-            if (character > 127)
-            {
-                return !char.IsWhiteSpace(character) && !char.IsControl(character);
-            }
-
-            return (character >= 'a' && character <= 'z') ||
-                (character >= 'A' && character <= 'Z') ||
-                (character >= '0' && character <= '9') ||
-                character == '-' ||
-                character == '_';
         }
 
         /// <inheritdoc />

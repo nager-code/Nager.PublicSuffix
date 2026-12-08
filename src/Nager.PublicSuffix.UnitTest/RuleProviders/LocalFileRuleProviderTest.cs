@@ -5,6 +5,7 @@ using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -138,6 +139,32 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.AreEqual(expectedRegistrableDomain, domainInfo?.RegistrableDomain);
         }
 
+        //A typing error must not load other rules than intended
+        [TestMethod]
+        [DataRow("Unknown")]
+        [DataRow("ICANOnly")]
+        [DataRow("ICANN")]
+        [DataRow("99")]
+        [DataRow("-1")]
+        [DataRow("ICANNOnly,PrivateOnly")]
+        public void Constructor_InvalidDivisionFilterInConfiguration_ThrowsInvalidOperationException(string configurationValue)
+        {
+            var configuration = ConfigurationHelper.Create("TldRuleDivisionFilter", configurationValue);
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent("com"));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd);
+
+            var exception = Assert.ThrowsExactly<InvalidOperationException>(() => new LocalFileRuleProvider(PublicSuffixListSnapshot.FilePath, TldRuleDivisionFilter.ICANNOnly, configuration));
+
+            //The message names the value, the key and the valid values
+            Assert.Contains($"'{configurationValue}'", exception.Message);
+            Assert.Contains("Nager:PublicSuffix:TldRuleDivisionFilter", exception.Message);
+            Assert.Contains("ICANNOnly, PrivateOnly, All", exception.Message);
+
+            //All providers read the filter in the same way
+            Assert.ThrowsExactly<InvalidOperationException>(() => new SimpleHttpRuleProvider(configuration, httpClient));
+            Assert.ThrowsExactly<InvalidOperationException>(() => new CachedHttpRuleProvider(cacheProvider, httpClient, configuration));
+        }
+
         [TestMethod]
         [DataRow("ICANNOnly", "no-ip.co.uk")]
         [DataRow("PrivateOnly", "web.no-ip.co.uk")]
@@ -149,9 +176,11 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(" ICANNOnly ", "no-ip.co.uk")]
         [DataRow("privateonly", "web.no-ip.co.uk")]
         [DataRow("all", "web.no-ip.co.uk")]
-        //An unknown value falls back to all rules
-        [DataRow("Unknown", "web.no-ip.co.uk")]
-        [DataRow("99", "web.no-ip.co.uk")]
+        //The number of a filter
+        [DataRow("0", "no-ip.co.uk")]
+        //Without a value the parameter is used
+        [DataRow("", "web.no-ip.co.uk")]
+        [DataRow(" ", "web.no-ip.co.uk")]
         public async Task BuildAsync_DivisionFilterFromConfiguration_OverridesParameter(
             string configurationValue,
             string expectedRegistrableDomain)

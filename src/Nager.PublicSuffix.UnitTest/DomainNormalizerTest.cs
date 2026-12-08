@@ -104,5 +104,60 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.IsNull(domainParts);
             Assert.IsNull(partlyNormalizedDomain);
         }
+
+        //The normalizer accepts only a domain, an url or a host with port is not split into labels
+        [DataRow("https://microsoft.com")]
+        [DataRow("microsoft.com/path")]
+        [DataRow("microsoft.com:443")]
+        [DataRow("user@microsoft.com")]
+        [DataRow("micro soft.com")]
+        [DataRow("microsoft.com ")]
+        [DataRow(" microsoft.com")]
+        [DataRow("micro\tsoft.com")]
+        [DataRow("*.microsoft.com")]
+        [DataRow("micro!soft.com")]
+        [DataRow("micro%20soft.com")]
+        [DataRow("micro\u00a0soft.com")]
+        [DataRow("xn--frisr-mua.com/path")]
+        [TestMethod]
+        public void IdnMappingDomainNormalizer_InvalidCharacter_ReturnsNull(string domain)
+        {
+            var domainNormalizer = new IdnMappingDomainNormalizer();
+            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+            Assert.IsNull(domainParts);
+            Assert.IsNull(partlyNormalizedDomain);
+        }
+
+        [TestMethod]
+        public void IdnMappingDomainNormalizer_UnpairedSurrogate_ReturnsNull()
+        {
+            var domainNormalizer = new IdnMappingDomainNormalizer();
+
+            foreach (var domain in new[] { "micro\ud83dsoft.com", "micro\ude00soft.com", "micro\ude00\ud83dsoft.com", "microsoft.com\ud83d" })
+            {
+                var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+                Assert.IsNull(domainParts);
+                Assert.IsNull(partlyNormalizedDomain);
+            }
+        }
+
+        //Underscores and hyphens are part of a label (_dmarc), also characters outside of ASCII
+        [DataRow("_dmarc.microsoft.com", "_dmarc")]
+        [DataRow("-a.microsoft.com", "-a")]
+        [DataRow("a-.microsoft.com", "a-")]
+        [DataRow("123.microsoft.com", "123")]
+        [DataRow("食狮.microsoft.com", "食狮")]
+        [DataRow("\ud83d\ude00.microsoft.com", "\ud83d\ude00")]
+        [TestMethod]
+        public void IdnMappingDomainNormalizer_ValidLabelCharacter_ReturnsParts(string domain, string expectedLabel)
+        {
+            var domainNormalizer = new IdnMappingDomainNormalizer();
+            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+
+            Assert.AreEqual(domain, partlyNormalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft", expectedLabel }, domainParts);
+        }
     }
 }

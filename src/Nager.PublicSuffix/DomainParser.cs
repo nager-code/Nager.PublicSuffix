@@ -38,8 +38,9 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            var partlyNormalizedDomain = fullyQualifiedDomainName.Host;
-            var normalizedHost = fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped); //Normalize punycode
+            // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
+            var partlyNormalizedDomain = fullyQualifiedDomainName.Host.TrimEnd('.');
+            var normalizedHost = fullyQualifiedDomainName.GetComponents(UriComponents.NormalizedHost, UriFormat.UriEscaped).TrimEnd('.'); //Normalize punycode
 
             var parts = normalizedHost
                 .Split('.')
