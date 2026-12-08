@@ -4,13 +4,8 @@ using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-
-#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
-
 using System.Diagnostics.CodeAnalysis;
-
-#endif
+using System.Linq;
 
 namespace Nager.PublicSuffix
 {
@@ -70,6 +65,16 @@ namespace Nager.PublicSuffix
         /// <inheritdoc/>
         public bool IsValidDomain(string fullyQualifiedDomainName)
         {
+            return this.TryParse(fullyQualifiedDomainName, out _);
+        }
+
+        /// <inheritdoc/>
+        public bool TryParse(
+            string fullyQualifiedDomainName,
+            [NotNullWhen(true)] out DomainInfo? domainInfo)
+        {
+            domainInfo = null;
+
             if (string.IsNullOrEmpty(fullyQualifiedDomainName))
             {
                 return false;
@@ -97,34 +102,29 @@ namespace Nager.PublicSuffix
 
             try
             {
-                var parts = this._domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(fullyQualifiedDomainName, out string? partlyNormalizedDomain);
-                if (parts == null)
+                var parsedDomainInfo = this.Parse(fullyQualifiedDomainName);
+                if (parsedDomainInfo == null)
                 {
                     return false;
                 }
 
-                var domainInfo = this.GetDomainFromParts(partlyNormalizedDomain, parts);
-                if (domainInfo == null)
-                {
-                    return false;
-                }
-
-                if (domainInfo.TopLevelDomainRule == null)
+                if (parsedDomainInfo.TopLevelDomainRule == null)
                 {
                     return false;
                 }
 
                 // Only the implicit rule "*" matches, the top level domain is not part of the list
-                if (this.IsDefaultRule(domainInfo.TopLevelDomainRule))
+                if (this.IsDefaultRule(parsedDomainInfo.TopLevelDomainRule))
                 {
                     return false;
                 }
 
-                if (string.IsNullOrEmpty(domainInfo.Domain))
+                if (string.IsNullOrEmpty(parsedDomainInfo.Domain))
                 {
                     return false;
                 }
 
+                domainInfo = parsedDomainInfo;
                 return true;
             }
             catch (ParseException)
@@ -132,31 +132,6 @@ namespace Nager.PublicSuffix
                 return false;
             }
         }
-
-#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
-
-        /// <inheritdoc/>
-        public bool TryParse(
-            string fullyQualifiedDomainName,
-            [NotNullWhen(true)] out DomainInfo? domainInfo)
-        {
-            if (!this.IsValidDomain(fullyQualifiedDomainName))
-            {
-                domainInfo = null;
-                return false;
-            }
-
-            domainInfo = this.Parse(fullyQualifiedDomainName);
-
-            if (domainInfo is null)
-            {
-                return false;
-            }
-
-            return true;
-        }
-
-#endif
 
         private DomainInfo? GetDomainFromParts(
             string? domain,
@@ -175,7 +150,7 @@ namespace Nager.PublicSuffix
             var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
             if (domainDataStructure == null || domainDataStructure.TldRule == null)
             {
-                throw new NullReferenceException("DomainDataStructure is not available");
+                throw new InvalidOperationException("The rules are not loaded, call BuildAsync of the rule provider first");
             }
 
             var matches = new List<TldRule>();

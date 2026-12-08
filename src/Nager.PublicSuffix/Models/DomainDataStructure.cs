@@ -1,11 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-
-#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
-
 using System.Diagnostics.CodeAnalysis;
-
-#endif
 
 namespace Nager.PublicSuffix.Models
 {
@@ -77,10 +72,7 @@ namespace Nager.PublicSuffix.Models
         /// </summary>
         internal bool TryGetNested(
             string domain,
-#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
-            [NotNullWhen(true)]
-#endif
-            out DomainDataStructure? nested)
+            [NotNullWhen(true)] out DomainDataStructure? nested)
         {
             if (this._nested == null)
             {

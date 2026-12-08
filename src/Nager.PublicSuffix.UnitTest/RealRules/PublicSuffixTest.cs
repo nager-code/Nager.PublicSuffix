@@ -78,10 +78,10 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
         [DataRow("example.com.", "example.com")]
         [DataRow("WWW.EXAMPLE.CO.UK", "example.co.uk")]
         //Private rule below an ICANN rule (regression tests for the tree lookup)
-        [DataRow("web.co.ke", "web.co.ke")]
-        [DataRow("a.b.web.co.ke", "web.co.ke")]
-        [DataRow("web.blogspot.co.ke", "web.blogspot.co.ke")]
-        [DataRow("a.b.web.blogspot.co.ke", "web.blogspot.co.ke")]
+        [DataRow("web.co.uk", "web.co.uk")]
+        [DataRow("a.b.web.co.uk", "web.co.uk")]
+        [DataRow("web.no-ip.co.uk", "web.no-ip.co.uk")]
+        [DataRow("a.b.web.no-ip.co.uk", "web.no-ip.co.uk")]
         //Private rules
         [DataRow("foo.blogspot.com", "foo.blogspot.com")]
         [DataRow("www.s3.amazonaws.com", "www.s3.amazonaws.com")]
@@ -112,7 +112,7 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
         [DataRow("fm")]
         [DataRow("gmx")]
         [DataRow("hotmail")]
-        [DataRow("blogspot.co.ke")]
+        [DataRow("no-ip.co.uk")]
         [DataRow("cloudfront.net")]
         [DataRow("us-east-1.amazonaws.com")]
         [DataRow("ec2-34-206-8-177.compute-1.amazonaws.com")]
