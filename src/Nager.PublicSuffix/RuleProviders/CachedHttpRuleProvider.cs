@@ -169,13 +169,7 @@ namespace Nager.PublicSuffix.RuleProviders
             return await base.CreateDomainDataStructureAsync(cacheReader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// Load the public suffix data from the given url
-        /// </summary>
-        /// <param name="url"></param>
-        /// <param name="cancellationToken"></param>
-        /// <returns></returns>
-        public async Task<string> LoadFromUrlAsync(
+        private async Task<string> LoadFromUrlAsync(
             string url,
             CancellationToken cancellationToken)
         {

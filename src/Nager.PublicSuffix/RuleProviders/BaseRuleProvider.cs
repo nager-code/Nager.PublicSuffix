@@ -15,15 +15,21 @@ namespace Nager.PublicSuffix.RuleProviders
     /// </summary>
     public abstract class BaseRuleProvider : IRuleProvider
     {
-        /// <summary>
-        /// Parsed public suffix list rules
-        /// </summary>
-        protected DomainDataStructure? _domainDataStructure;
+        private DomainDataStructure? _domainDataStructure;
 
         /// <inheritdoc/>
         public abstract Task<bool> BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Set the DomainDataStructure with the parsed public suffix list rules
+        /// </summary>
+        /// <param name="domainDataStructure"></param>
+        protected void SetDomainDataStructure(DomainDataStructure domainDataStructure)
+        {
+            this._domainDataStructure = domainDataStructure ?? throw new ArgumentNullException(nameof(domainDataStructure));
+        }
 
         /// <summary>
         /// Create a DomainDataStructure

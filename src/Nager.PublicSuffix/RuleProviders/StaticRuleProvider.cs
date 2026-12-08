@@ -16,7 +16,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="domainDataStructure"></param>
         public StaticRuleProvider(DomainDataStructure domainDataStructure)
         {
-            base._domainDataStructure = domainDataStructure;
+            base.SetDomainDataStructure(domainDataStructure);
         }
 
         /// <summary>

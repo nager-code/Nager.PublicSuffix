@@ -42,7 +42,6 @@ namespace Nager.PublicSuffix.RuleProviders
 
             this._disposeHttpClient = httpClient == null;
             this._httpClient = httpClient ?? new HttpClient();
-            this._tldRuleDivisionFilter = tldRuleDivisionFilter;
 
             this._dataFileUrl = base.GetDataUrl(configuration);
             this._tldRuleDivisionFilter = base.GetTldRuleDivisionFilter(configuration, tldRuleDivisionFilter);
@@ -100,25 +99,6 @@ namespace Nager.PublicSuffix.RuleProviders
 
                 return false;
             }
-        }
-
-        /// <summary>
-        /// Load the public suffix data from the given url
-        /// </summary>
-        /// <param name="url"></param>
-        /// <param name="cancellationToken"></param>
-        /// <returns></returns>
-        public async Task<string> LoadFromUrlAsync(
-            string url,
-            CancellationToken cancellationToken)
-        {
-            using var response = await this._httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new RuleLoadException($"Cannot load file from {url} StatusCode:{(int)response.StatusCode}");
-            }
-
-            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         }
     }
 }
