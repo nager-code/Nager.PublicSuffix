@@ -393,23 +393,23 @@ public class RuleUpdateService(IRuleProvider ruleProvider, ILogger<RuleUpdateSer
 
 ## Performance
 
-A domain is parsed in less than one microsecond, an internationalized domain name takes up to four microseconds with the default domain normalizer. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
+A domain is parsed in less than one microsecond, this includes an internationalized domain name and its conversion to the canonical form. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
 
 | Domain                          | `UriDomainNormalizer` (default) | `IdnMappingDomainNormalizer` |
 | ------------------------------- | ------------------------------: | ---------------------------: |
-| `example.com`                   |                  0.7 μs / 584 B |               0.2 μs / 280 B |
-| `www.amazon.co.uk`              |                  0.8 μs / 768 B |               0.3 μs / 440 B |
-| `www.city.kawasaki.jp`          |                  0.9 μs / 808 B |               0.4 μs / 456 B |
-| `www.食狮.公司.cn`              |                3.6 μs / 1,032 B |               0.4 μs / 464 B |
-| `www.xn--85x722f.xn--55qx5d.cn` |                  1.9 μs / 912 B |               1.2 μs / 528 B |
-| `sub.test.unlisted`             |                  0.9 μs / 728 B |               0.3 μs / 400 B |
-| `sub..example.com` (invalid)    |                  0.3 μs / 248 B |               0.1 μs / 192 B |
+| `example.com`                   |                  0.3 μs / 400 B |               0.2 μs / 280 B |
+| `www.amazon.co.uk`              |                  0.4 μs / 568 B |               0.2 μs / 440 B |
+| `www.city.kawasaki.jp`          |                  0.4 μs / 592 B |               0.3 μs / 456 B |
+| `www.食狮.公司.cn`              |                  0.8 μs / 728 B |               0.4 μs / 416 B |
+| `www.xn--85x722f.xn--55qx5d.cn` |                  0.7 μs / 728 B |               0.6 μs / 576 B |
+| `sub.test.unlisted`             |                  0.3 μs / 528 B |               0.2 μs / 400 B |
+| `sub..example.com` (invalid)    |                  0.3 μs / 440 B |               0.1 μs / 192 B |
 
 The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and the same memory.
 
-Loading the list with 10,568 rules takes about 6 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
+Loading the list with 10,568 rules takes about 5 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
 
-The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 25 %. Run the benchmarks on your own hardware with the following command.
+The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 7 %. Run the benchmarks on your own hardware with the following command.
 
 ```
 dotnet run -c Release --project src/Nager.PublicSuffix.Benchmark -- --filter "*"
