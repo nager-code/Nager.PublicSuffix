@@ -46,6 +46,10 @@ namespace Nager.PublicSuffix
         /// The host is converted to its canonical form like the domain of <see cref="Parse(string)"/>. A host with characters outside of ASCII
         /// is read from <see cref="Uri.OriginalString"/> because the Uri class changes such a host in a way that depends on the operating system.
         /// </para>
+        /// <para>
+        /// An own <see cref="DomainNormalizers.IDomainNormalizer"/> of the <see cref="DomainParser"/> gets the host of the uri
+        /// and decides about it like about the input of <see cref="Parse(string)"/>.
+        /// </para>
         /// </remarks>
         /// <returns>
         /// A <see cref="DomainInfo"/> object containing details such as TopLevelDomain, Subdomain, RegistrableDomain,

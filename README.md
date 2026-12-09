@@ -324,7 +324,7 @@ var domainInfo = domainParser.Parse("mail.dkim1._domainkey.example.com");
 //domainInfo.Subdomain = "mail.dkim1._domainkey";
 ```
 
-The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for `Parse(string)`, `TryParse` and `IsValidDomain`.
+The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for every method of the `DomainParser`. `Parse(Uri)` passes the host of the uri to it (`Uri.Host`, a host with characters outside of ASCII as it is written in the uri).
 
 ## ASP.NET Core Integration
 
@@ -448,6 +448,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
+- `Parse(Uri)` passes the host of the uri to an own `IDomainNormalizer`, the domain normalizer decides about it like about the input of `Parse(string)`. In version 3 `Parse(Uri)` ignored the domain normalizer.
 - An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
 - The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
