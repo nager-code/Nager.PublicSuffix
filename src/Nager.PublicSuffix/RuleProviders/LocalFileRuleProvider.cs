@@ -44,6 +44,11 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
+        /// <remarks>
+        /// A file without a rule is not valid, like the data of the http rule providers. This also applies to a file
+        /// whose rules are all removed by the <see cref="TldRuleDivisionFilter"/>. An empty or truncated file would
+        /// otherwise make every domain invalid without any message.
+        /// </remarks>
         public override async Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
@@ -53,10 +58,10 @@ namespace Nager.PublicSuffix.RuleProviders
                 using var fileStream = new FileStream(this._filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 using var reader = new StreamReader(fileStream);
 
+                //The rules of a previous call are kept
                 if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
                 {
-                    //A file without a rule is valid
-                    base.CreateDomainDataStructure([]);
+                    throw new RuleLoadException($"The rule file {this._filePath} does not contain a rule");
                 }
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
