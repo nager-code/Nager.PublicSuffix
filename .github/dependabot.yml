@@ -1,0 +1,33 @@
+# Updates of the NuGet packages and of the GitHub Actions, security updates are not limited by the schedule
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directories:
+      - "/src/*"
+    schedule:
+      interval: "monthly"
+    ignore:
+      # The versions of the dependencies of the library are the minimum versions for every application that uses the package,
+      # they are raised manually and not with every new version
+      - dependency-name: "Microsoft.Extensions.Configuration.Abstractions"
+      - dependency-name: "Microsoft.Extensions.DependencyInjection.Abstractions"
+      - dependency-name: "Microsoft.Extensions.Logging.Abstractions"
+      - dependency-name: "System.Memory"
+    groups:
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
+      test:
+        patterns:
+          - "Microsoft.NET.Test.Sdk"
+          - "MSTest.*"
+          - "Moq"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
