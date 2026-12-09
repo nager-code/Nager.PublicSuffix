@@ -8,7 +8,8 @@ With so many different endings for domain names, it's hard to know if they're va
 - Follows the algorithm of the Public Suffix List and passes the official [test vectors](https://github.com/publicsuffix/list/blob/main/tests/test_psl.txt)
 - Loads the list from the web (with or without a cache), from a local file or from your own rules
 - Filter for the ICANN or the private part of the list
-- Supports internationalized domain names in unicode and punycode notation
+- Supports internationalized domain names in unicode and punycode notation and converts them to their canonical form like a browser ([UTS #46](#internationalized-domain-names))
+- Own Unicode tables, the result does not depend on the operating system or its Unicode data (ICU)
 - Async support
 - Hot reload of rule data
 - Targets .NET Standard 2.0, .NET Standard 2.1 and .NET 10
@@ -74,7 +75,7 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 
 ### Download the List With a Cache
 
-The `CachedHttpRuleProvider` downloads the list only if the cache is empty or expired. The `LocalFileSystemCacheProvider` stores the list in the file `publicsuffixcache.dat` in the temp directory, it expires after one day. File name, directory and time to live can be changed via the constructor.
+The `CachedHttpRuleProvider` downloads the list only if the cache is empty or expired. The `LocalFileSystemCacheProvider` stores the list in the file `publicsuffixcache.dat`, it expires after one day. File name, directory and time to live can be changed via the constructor.
 
 ```cs
 var httpClient = new HttpClient();
@@ -86,6 +87,16 @@ await ruleProvider.BuildAsync();
 var domainParser = new DomainParser(ruleProvider);
 var domainInfo = domainParser.Parse("example.com");
 ```
+
+The default directory of the cache file is `Nager.PublicSuffix` in the local application data of the user, it is created with the first download.
+
+| Operating system | Default directory                                  |
+| ---------------- | -------------------------------------------------- |
+| Windows          | `%LOCALAPPDATA%\Nager.PublicSuffix`                |
+| Linux            | `~/.local/share/Nager.PublicSuffix`                |
+| macOS            | `~/Library/Application Support/Nager.PublicSuffix` |
+
+The cache file is trusted, everyone who can write it controls the rules of the `DomainParser`. A directory that you pass via `cachePath` must exist and should only be writable for the user of the application, do not use a directory that is shared with other users. If the directory is not writable, the rules are loaded anyway: a warning is logged and the list is downloaded with every call of `BuildAsync`.
 
 A download is validated before it is stored in the cache. An error page of a proxy or an empty response never replaces the cached list.
 
@@ -179,6 +190,12 @@ catch (RuleLoadException exception)
 
 If the download fails and no rules are loaded yet (start of the application while the server is not available), the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning, `BuildAsync` does not throw in this case. With `ignoreCache: true` or with rules of a previous call the failure is always reported with a `RuleLoadException`.
 
+The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete download and not only to the headers of the response. A download that is not completed within this time fails with a `RuleLoadException`, its `InnerException` is a `TimeoutException`.
+
+```cs
+var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+```
+
 ## Parse a Domain
 
 | Method          | Result                                                                                           |
@@ -227,11 +244,11 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 ### Invalid Domains
 
-`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, an ip address or a single label that is not part of the list (`localhost`). `TryParse` and `IsValidDomain` return `false`.
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, more than 253 characters, an ip address or a single label that is not part of the list (`localhost`). `TryParse` and `IsValidDomain` return `false`.
 
 The input of `Parse(string)` must be a domain. A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`.
 
-A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`. Upper case letters are converted to lower case.
+A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`. Upper case letters are converted to lower case. A domain with characters outside of ASCII must be valid for IDNA, see [Internationalized Domain Names](#internationalized-domain-names).
 
 ### Urls
 
@@ -257,6 +274,44 @@ domainInfo = domainParser.Parse("www.xn--85x722f.xn--55qx5d.cn");
 //domainInfo.TopLevelDomain = "xn--55qx5d.cn";
 ```
 
+#### Canonical Form
+
+Before the rules are applied, a domain is converted to its canonical form with the [Unicode IDNA Compatibility Processing](https://www.unicode.org/reports/tr46/) (UTS #46). A browser does the same with the host of an url. Two notations that a browser resolves to the same domain give the same result, all properties of the `DomainInfo` contain the canonical form.
+
+| Input                                        | `FullyQualifiedDomainName` | Conversion                                                    |
+| -------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| `MÜNCHEN.de`                                 | `münchen.de`               | Upper case becomes lower case                                 |
+| `evil.ｃｏ.uk` (fullwidth letters)            | `evil.co.uk`               | A compatibility character is replaced, the rule is `co.uk` and not `uk` |
+| `exa` + soft hyphen (U+00AD) + `mple.com`    | `example.com`              | An invisible character is removed                             |
+| `mu` + combining diaeresis (U+0308) + `nchen.de` | `münchen.de`           | A letter with a combining mark becomes the composed letter    |
+| `XN--MNCHEN-3YA.de`                          | `xn--mnchen-3ya.de`        | Punycode stays punycode                                       |
+
+The processing uses the settings of a browser (nontransitional processing with the checks for the text direction and for joiners). The letter `ß` is kept, `faß.de` and `fass.de` are different domains.
+
+A domain that IDNA does not allow is not a domain, `Parse` returns `null` for it.
+
+- A character that is not allowed, for example a character that is not assigned, a private use character or a control character for the text direction
+- A zero width joiner or a zero width non-joiner outside of the context in which a script needs it
+- A label that starts with a combining mark
+- A label that mixes the text directions, for example a Hebrew and a Latin letter (bidi rule)
+- A label in punycode that cannot be decoded, that encodes only ASCII or that does not contain the canonical form
+
+In some points the library is stricter than a browser: a label consists only of letters, digits, hyphens, underscores and characters outside of ASCII, an empty label and an ip address are not valid, punycode is also checked in a domain without other characters outside of ASCII and a percent-encoded character is not decoded.
+
+The canonical form does not detect characters that only look the same. A domain with the Cyrillic letter `а` instead of the Latin letter `a` is a valid domain of its own.
+
+#### Unicode Version
+
+The Unicode tables for the processing are part of the library, the current version is **Unicode 18.0.0**. The result does not depend on the operating system, on its Unicode data (ICU) or on the globalization-invariant mode of .NET. A character that is added in a later version of Unicode is not allowed until the tables are updated.
+
+The tables are created from the Unicode Character Database with the project `Nager.PublicSuffix.UnicodeDataGenerator`. It also updates the conformance tests of the Unicode Consortium that the unit tests of the library run. Without an argument the latest version of Unicode is used.
+
+```
+dotnet run --project src/Nager.PublicSuffix.UnicodeDataGenerator
+```
+
+A new version of Unicode is published about once a year, the workflow `Update Unicode data` runs the generator once a month and creates a pull request for a new version. The Unicode data is used under the Unicode License V3, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ### Domain Normalizer
 
 The domain normalizer checks the input and splits it into labels. It is the optional second parameter of the `DomainParser`.
@@ -266,7 +321,7 @@ The domain normalizer checks the input and splits it into labels. It is the opti
 | `UriDomainNormalizer`        | Default, validates the domain with the `Uri` class of .NET and accepts an url with `http://` or `https://` |
 | `IdnMappingDomainNormalizer` | Accepts only a domain and does not apply the host name rules of the `Uri` class                      |
 
-The `Uri` class rejects some names that are valid in the DNS. Use the `IdnMappingDomainNormalizer` if you work with such names, for example with the names of DKIM records.
+Both domain normalizers convert the domain to its canonical form, see [Internationalized Domain Names](#internationalized-domain-names). The `Uri` class rejects some names that are valid in the DNS. Use the `IdnMappingDomainNormalizer` if you work with such names, for example with the names of DKIM records.
 
 ```cs
 var domainParser = new DomainParser(ruleProvider, new IdnMappingDomainNormalizer());
@@ -338,23 +393,23 @@ public class RuleUpdateService(IRuleProvider ruleProvider, ILogger<RuleUpdateSer
 
 ## Performance
 
-A domain is parsed in less than one microsecond, an internationalized domain name takes up to four microseconds with the default domain normalizer. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
+A domain is parsed in less than one microsecond, this includes an internationalized domain name and its conversion to the canonical form. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
 
 | Domain                          | `UriDomainNormalizer` (default) | `IdnMappingDomainNormalizer` |
 | ------------------------------- | ------------------------------: | ---------------------------: |
-| `example.com`                   |                  0.7 μs / 584 B |               0.2 μs / 280 B |
-| `www.amazon.co.uk`              |                  0.8 μs / 768 B |               0.3 μs / 440 B |
-| `www.city.kawasaki.jp`          |                  0.9 μs / 808 B |               0.4 μs / 456 B |
-| `www.食狮.公司.cn`              |                3.6 μs / 1,032 B |               0.4 μs / 464 B |
-| `www.xn--85x722f.xn--55qx5d.cn` |                  1.9 μs / 912 B |               1.2 μs / 528 B |
-| `sub.test.unlisted`             |                  0.9 μs / 728 B |               0.3 μs / 400 B |
-| `sub..example.com` (invalid)    |                  0.3 μs / 248 B |               0.1 μs / 192 B |
+| `example.com`                   |                  0.3 μs / 400 B |               0.2 μs / 280 B |
+| `www.amazon.co.uk`              |                  0.4 μs / 568 B |               0.2 μs / 440 B |
+| `www.city.kawasaki.jp`          |                  0.4 μs / 592 B |               0.3 μs / 456 B |
+| `www.食狮.公司.cn`              |                  0.8 μs / 728 B |               0.4 μs / 416 B |
+| `www.xn--85x722f.xn--55qx5d.cn` |                  0.7 μs / 728 B |               0.6 μs / 576 B |
+| `sub.test.unlisted`             |                  0.3 μs / 528 B |               0.2 μs / 400 B |
+| `sub..example.com` (invalid)    |                  0.3 μs / 440 B |               0.1 μs / 192 B |
 
 The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and the same memory.
 
-Loading the list with 10,568 rules takes about 6 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
+Loading the list with 10,568 rules takes about 5 ms and allocates 2.7 MB (`LocalFileRuleProvider.BuildAsync`).
 
-The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 25 %. Run the benchmarks on your own hardware with the following command.
+The values are measured on a virtual machine (Intel Xeon 2.10 GHz, Linux, .NET 10.0.15), the standard deviation of the measurements is up to 7 %. Run the benchmarks on your own hardware with the following command.
 
 ```
 dotnet run -c Release --project src/Nager.PublicSuffix.Benchmark -- --filter "*"
@@ -373,8 +428,11 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
+| Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the local application data of the user |
 
 Replace the check of the return value with a `try`/`catch`, see [Handle a Failure on Loading the Rules](#handle-a-failure-on-loading-the-rules).
+
+The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is no longer used and can be deleted. Pass the directory via `cachePath` if the cache file must stay at its location, see [Download the List With a Cache](#download-the-list-with-a-cache).
 
 ### Parsing
 
@@ -385,12 +443,19 @@ Replace the check of the return value with a `try`/`catch`, see [Handle a Failur
 | `co.uk`, `essex.sch.uk` (public suffix)                | `FullyQualifiedDomainName` is `null`, `TopLevelDomain` is the name of the rule (`*.sch.uk`) | `FullyQualifiedDomainName` and `TopLevelDomain` are the input |
 | `example.com:80`, `example.com/path`, `user@example.com` | `DomainInfo` of `example.com`                | `null`                                                |
 | `example.com..`                                        | `DomainInfo` of `example.com`                  | `null`                                                |
+| A domain with more than 253 characters                 | `DomainInfo`                                   | `null`                                                |
 | `example。com`                                         | `DomainInfo` without values                    | `DomainInfo` of `example.com`                         |
+| `evil.ｃｏ.uk` (fullwidth letters)                      | Input unchanged, the rule is `co.uk` or `uk` depending on the domain normalizer and the operating system | `DomainInfo` of `evil.co.uk` with the rule `co.uk` |
+| A domain with a soft hyphen or another invisible character | Input unchanged                            | The character is removed                              |
+| A domain that IDNA does not allow, for example a label with a Hebrew and a Latin letter | `DomainInfo`  | `null`                                                |
+| `xn--zz.com` (invalid punycode)                        | `DomainInfo` or `ArgumentException`, depending on the domain normalizer | `null`                       |
 
 - `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - With the `IdnMappingDomainNormalizer`, `TryParse` and `IsValidDomain` no longer apply the host name rules of the `Uri` class. A domain like `mail.dkim1._domainkey.example.com` is now valid.
 - The `IdnMappingDomainNormalizer` gives `null` for an input with invalid characters (`exa mple.com`) or an url. In version 3 it returned such an input unchanged.
+- An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
+- The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
 ### API
 

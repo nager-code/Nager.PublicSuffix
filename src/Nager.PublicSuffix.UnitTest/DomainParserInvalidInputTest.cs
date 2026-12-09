@@ -3,6 +3,7 @@ using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Nager.PublicSuffix.UnitTest
@@ -300,13 +301,21 @@ namespace Nager.PublicSuffix.UnitTest
                     var fullyQualifiedDomainName = domainInfo.FullyQualifiedDomainName;
                     var hasScheme = input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-                    //The IdnMappingDomainNormalizer does not change the input, the UriDomainNormalizer changes the notation of some unicode characters
-                    var inputWithoutTrailingDot = ReplaceUnicodeLabelSeparators(input);
-                    inputWithoutTrailingDot = inputWithoutTrailingDot.EndsWith('.') ? inputWithoutTrailingDot.Substring(0, inputWithoutTrailingDot.Length - 1) : inputWithoutTrailingDot;
-
-                    if (name == nameof(IdnMappingDomainNormalizer) && fullyQualifiedDomainName != inputWithoutTrailingDot.ToLowerInvariant())
+                    //The FullyQualifiedDomainName is the canonical form of the input, the mapping of IDNA does not change it a second time
+                    var canonicalDomainInfo = domainParser.Parse(fullyQualifiedDomainName);
+                    if (canonicalDomainInfo?.FullyQualifiedDomainName != fullyQualifiedDomainName || canonicalDomainInfo.RegistrableDomain != domainInfo.RegistrableDomain)
                     {
-                        failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input");
+                        failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the canonical form, parsing it gives {Describe(canonicalDomainInfo?.FullyQualifiedDomainName ?? "null")}");
+                    }
+
+                    //The canonical form of ASCII is lower case
+                    if (!hasScheme && fullyQualifiedDomainName.All(x => x < 128) && input.All(x => x < 128))
+                    {
+                        var inputWithoutTrailingDot = input.EndsWith('.') ? input.Substring(0, input.Length - 1) : input;
+                        if (fullyQualifiedDomainName != inputWithoutTrailingDot.ToLowerInvariant())
+                        {
+                            failures.Add($"{name} {Describe(input)}: FullyQualifiedDomainName {Describe(fullyQualifiedDomainName)} is not the input in lower case");
+                        }
                     }
 
                     foreach (var character in fullyQualifiedDomainName)

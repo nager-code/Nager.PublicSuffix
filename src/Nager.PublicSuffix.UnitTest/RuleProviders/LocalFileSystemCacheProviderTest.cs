@@ -187,5 +187,177 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.IsFalse(Directory.Exists(missingPath));
             Assert.IsFalse(cacheProvider.IsCacheValid());
         }
+
+        /// <summary>
+        /// A cache file with a time stamp in the future would never expire
+        /// </summary>
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(365)]
+        [DataRow(36500)]
+        public async Task CacheFileFromTheFuture_CacheIsNotValid(int days)
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+
+            this.SetAgeOfCacheFile(TimeSpan.FromDays(-days));
+
+            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsNull(await cacheProvider.GetAsync());
+
+            //The next download replaces the file
+            await cacheProvider.SetAsync("com");
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.AreEqual("com", await cacheProvider.GetAsync());
+        }
+
+        /// <summary>
+        /// The clock of a file server can differ from the local clock
+        /// </summary>
+        [TestMethod]
+        public async Task CacheFileWithSmallClockDifference_CacheIsValid()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            this.SetAgeOfCacheFile(TimeSpan.FromMinutes(-2));
+
+            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+        }
+
+        /// <summary>
+        /// The cache file is replaced and not overwritten, a symbolic link must not lead the write to another file
+        /// </summary>
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SetAsync_CacheFileIsSymbolicLink_TargetIsNotOverwritten(bool useReader)
+        {
+            var targetFilePath = Path.Combine(this._cachePath, "important.txt");
+            var cacheFilePath = Path.Combine(this._cachePath, CacheFileName);
+            await File.WriteAllTextAsync(targetFilePath, "important data");
+
+            try
+            {
+                File.CreateSymbolicLink(cacheFilePath, targetFilePath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Assert.Inconclusive($"A symbolic link cannot be created. {exception.Message}");
+            }
+
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            if (useReader)
+            {
+                using var source = new StringReader("com\nco.uk");
+                await cacheProvider.SetAsync(source);
+            }
+            else
+            {
+                await cacheProvider.SetAsync("com\nco.uk");
+            }
+
+            Assert.AreEqual("important data", await File.ReadAllTextAsync(targetFilePath));
+            Assert.IsNull(new FileInfo(cacheFilePath).LinkTarget);
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+        }
+
+        [TestMethod]
+        public async Task SetAsync_LeavesNoTemporaryFile()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+
+            await cacheProvider.SetAsync("com\nco.uk");
+            await cacheProvider.SetAsync("com");
+
+            CollectionAssert.AreEqual(new[] { Path.Combine(this._cachePath, CacheFileName) }, Directory.GetFiles(this._cachePath));
+        }
+
+        [TestMethod]
+        public async Task SetAsync_CacheDirectoryDoesNotExist_ThrowsDirectoryNotFoundException()
+        {
+            var missingPath = Path.Combine(this._cachePath, "missing");
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: missingPath);
+
+            await Assert.ThrowsExactlyAsync<DirectoryNotFoundException>(() => cacheProvider.SetAsync("com\nco.uk"));
+
+            Assert.IsFalse(Directory.Exists(missingPath));
+        }
+
+        [TestMethod]
+        public void CacheFilePath_CustomCachePath_IsUsed()
+        {
+            Assert.AreEqual(Path.Combine(this._cachePath, CacheFileName), new LocalFileSystemCacheProvider(cachePath: this._cachePath).CacheFilePath);
+            Assert.AreEqual(Path.Combine(this._cachePath, "custom.dat"), new LocalFileSystemCacheProvider("custom.dat", this._cachePath).CacheFilePath);
+        }
+
+        /// <summary>
+        /// The temp directory is shared with other users on some systems, everyone who can write the cache file controls the rules
+        /// </summary>
+        [TestMethod]
+        public void CacheFilePath_Default_IsInDirectoryOfUser()
+        {
+            var applicationDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            if (string.IsNullOrEmpty(applicationDataPath))
+            {
+                Assert.Inconclusive("The user has no directory for application data");
+            }
+
+            var cacheProvider = new LocalFileSystemCacheProvider();
+
+            Assert.AreEqual(Path.Combine(applicationDataPath, "Nager.PublicSuffix", CacheFileName), cacheProvider.CacheFilePath);
+            Assert.DoesNotStartWith(Path.GetTempPath(), cacheProvider.CacheFilePath);
+        }
+
+        [TestMethod]
+        public async Task SetAsync_DefaultCachePath_CreatesDirectory()
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Inconclusive("The directory for application data can only be redirected on Linux");
+                return;
+            }
+
+            const string environmentVariableName = "XDG_DATA_HOME";
+
+            var applicationDataPath = Path.Combine(this._cachePath, "data");
+            var environmentVariableValue = Environment.GetEnvironmentVariable(environmentVariableName);
+            Environment.SetEnvironmentVariable(environmentVariableName, applicationDataPath);
+
+            try
+            {
+                var cacheProvider = new LocalFileSystemCacheProvider();
+                var cacheDirectoryPath = Path.Combine(applicationDataPath, "Nager.PublicSuffix");
+
+                Assert.AreEqual(Path.Combine(cacheDirectoryPath, CacheFileName), cacheProvider.CacheFilePath);
+
+                //The directory is created with the first cache file
+                Assert.IsFalse(Directory.Exists(applicationDataPath));
+                Assert.IsFalse(cacheProvider.IsCacheValid());
+                Assert.IsNull(await cacheProvider.GetAsync());
+                Assert.IsNull(await cacheProvider.GetReaderAsync());
+                Assert.IsFalse(Directory.Exists(applicationDataPath));
+
+                await cacheProvider.SetAsync("com\nco.uk");
+
+                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+                CollectionAssert.AreEqual(new[] { cacheProvider.CacheFilePath }, Directory.GetFiles(cacheDirectoryPath));
+
+                //Only the user can access the directory
+                Assert.AreEqual(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(cacheDirectoryPath));
+
+                using var source = new StringReader("com");
+                await cacheProvider.SetAsync(source);
+                Assert.AreEqual("com", await cacheProvider.GetAsync());
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(environmentVariableName, environmentVariableValue);
+            }
+        }
     }
 }

@@ -38,7 +38,8 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 ### Analyze a Domain Using the Online Public Suffix List With a Cache
 
 The list is downloaded only if the cache is empty or expired.
-The `LocalFileSystemCacheProvider` stores the list in a file in the temp directory, it expires after one day.
+The `LocalFileSystemCacheProvider` stores the list in a file in the local application data of the user (directory `Nager.PublicSuffix`), it expires after one day.
+The directory can be changed via `cachePath`, it should only be writable for the user of the application.
 
 ```cs
 var httpClient = new HttpClient();
@@ -114,7 +115,7 @@ var domainInfo = domainParser.Parse("essex.sch.uk");
 
 ### Invalid Domains
 
-`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, an ip address or a single label that is not part of the list (`localhost`).
+`Parse` returns `null` for an input that is not a valid domain, for example an empty label (`sub..example.com`), invalid characters, more than 253 characters, an ip address or a single label that is not part of the list (`localhost`).
 It does not throw an exception for such an input, `TryParse` and `IsValidDomain` return `false`.
 
 The input of `Parse(string)` must be a domain.
@@ -123,6 +124,17 @@ For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a st
 
 A single trailing dot (`example.com.`) is removed.
 The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
+
+### Internationalized Domain Names
+
+A domain can be passed in unicode or in punycode notation, the result uses the notation of the input.
+Before the rules are applied, the domain is converted to its canonical form with the [Unicode IDNA Compatibility Processing](https://www.unicode.org/reports/tr46/) (UTS #46), as a browser does it.
+Upper case becomes lower case, a compatibility character like a fullwidth letter is replaced and an invisible character like a soft hyphen is removed.
+`evil.ｃｏ.uk` with fullwidth letters gives `evil.co.uk` with the rule `co.uk`.
+
+A domain that IDNA does not allow gives `null`, for example a character that is not allowed, a label that mixes the text directions or invalid punycode.
+
+The Unicode tables are part of the library (Unicode 18.0.0), the result does not depend on the operating system or its Unicode data (ICU).
 
 ### Use Only ICANN Rules
 
@@ -157,6 +169,7 @@ catch (RuleLoadException exception)
 ```
 
 If the download fails and no rules are loaded yet, the `CachedHttpRuleProvider` uses the expired list of the cache and logs a warning.
+The `Timeout` of the `HttpClient` applies to the complete download.
 
 ## More Information
 

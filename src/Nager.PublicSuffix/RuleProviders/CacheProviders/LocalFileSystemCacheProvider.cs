@@ -7,20 +7,38 @@ using System.Threading.Tasks;
 namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 {
     /// <summary>
-    /// LocalFileSystemCacheProvider, write the data to a cache file in the temp directory
+    /// LocalFileSystemCacheProvider, write the data to a cache file in a directory of the user
     /// </summary>
     public class LocalFileSystemCacheProvider : IStreamingCacheProvider
     {
         private const int BufferSize = 4096;
+        private const string DefaultDirectoryName = "Nager.PublicSuffix";
+
+        //The clock of a file server can differ from the local clock
+        private static readonly TimeSpan MaximumClockDifference = TimeSpan.FromMinutes(5);
 
         private readonly string _cacheFilePath;
+        private readonly bool _createDirectory;
         private readonly TimeSpan _timeToLive;
+
+        /// <summary>
+        /// The path of the cache file
+        /// </summary>
+        public string CacheFilePath { get { return this._cacheFilePath; } }
 
         /// <summary>
         /// LocalFileSystemCacheProvider
         /// </summary>
+        /// <remarks>
+        /// The cache file is trusted, everyone who can write it controls the rules of the domain parser.
+        /// The default directory belongs therefore to the user and is not the temp directory, which is shared with other users on some systems.
+        /// </remarks>
         /// <param name="cacheFileName"></param>
-        /// <param name="cachePath">The path of the cache file, default use the temp path of the os</param>
+        /// <param name="cachePath">
+        /// The directory of the cache file. The default is the directory <c>Nager.PublicSuffix</c> in the local application data of the user
+        /// (<c>%LOCALAPPDATA%</c> on Windows, <c>~/.local/share</c> on Linux, <c>~/Library/Application Support</c> on macOS), it is created if it does not exist.
+        /// A directory that is passed here must exist and should only be writable for the user of the application.
+        /// </param>
         /// <param name="cacheTimeToLive"></param>
         public LocalFileSystemCacheProvider(
             string cacheFileName = "publicsuffixcache.dat",
@@ -36,25 +54,62 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 this._timeToLive = TimeSpan.FromDays(1);
             }
 
-            var tempPath = cachePath ?? Path.GetTempPath();
-            this._cacheFilePath = Path.Combine(tempPath, cacheFileName);
+            this._createDirectory = cachePath == null;
+            this._cacheFilePath = Path.Combine(cachePath ?? GetDefaultCachePath(), cacheFileName);
+        }
+
+        private static string GetDefaultCachePath()
+        {
+            //The directory does not have to exist, it is created with the first cache file
+            var applicationDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            if (string.IsNullOrEmpty(applicationDataPath))
+            {
+                //The user has no directory, for example an account without home directory
+                return Path.GetTempPath();
+            }
+
+            return Path.Combine(applicationDataPath, DefaultDirectoryName);
+        }
+
+        private void CreateDirectory()
+        {
+            var directoryPath = Path.GetDirectoryName(this._cacheFilePath);
+            if (string.IsNullOrEmpty(directoryPath) || Directory.Exists(directoryPath))
+            {
+                return;
+            }
+
+#if NET
+            if (!OperatingSystem.IsWindows())
+            {
+                //Only the user can access the cache directory
+                Directory.CreateDirectory(directoryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return;
+            }
+#endif
+
+            Directory.CreateDirectory(directoryPath!);
         }
 
         /// <inheritdoc/>
+        /// <remarks>A cache file with a time stamp in the future is not valid, such a file would never expire.</remarks>
         public bool IsCacheValid()
         {
-            var cacheInvalid = true;
-
             var fileInfo = new FileInfo(this._cacheFilePath);
-            if (fileInfo.Exists)
+            if (!fileInfo.Exists)
             {
-                if (fileInfo.LastWriteTimeUtc > DateTime.UtcNow.Subtract(this._timeToLive))
-                {
-                    cacheInvalid = false;
-                }
+                return false;
             }
 
-            return !cacheInvalid;
+            var utcNow = DateTime.UtcNow;
+            var lastWriteTimeUtc = fileInfo.LastWriteTimeUtc;
+
+            if (lastWriteTimeUtc > utcNow.Add(MaximumClockDifference))
+            {
+                return false;
+            }
+
+            return lastWriteTimeUtc > utcNow.Subtract(this._timeToLive);
         }
 
         /// <inheritdoc/>
@@ -72,8 +127,9 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <inheritdoc/>
         public async Task SetAsync(string data)
         {
-            using var streamWriter = File.CreateText(this._cacheFilePath);
-            await streamWriter.WriteAsync(data).ConfigureAwait(false);
+            //The cache file is replaced and not overwritten, a symbolic link at the path of the cache file is not followed
+            using var reader = new StringReader(data ?? string.Empty);
+            await this.SetAsync(reader).ConfigureAwait(false);
         }
 
         /// <inheritdoc/>
@@ -103,6 +159,11 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             //Write into a temporary file first, an aborted download must not leave an incomplete cache file
             var temporaryFilePath = $"{this._cacheFilePath}.{Guid.NewGuid():N}.tmp";
 
+            if (this._createDirectory)
+            {
+                this.CreateDirectory();
+            }
+
             try
             {
                 var buffer = ArrayPool<char>.Shared.Rent(BufferSize);
@@ -113,9 +174,13 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 
                     while (true)
                     {
+#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
+                        //With the cancellation token a pending read of a download ends immediately
+                        var charsRead = await data.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+#else
                         cancellationToken.ThrowIfCancellationRequested();
-
                         var charsRead = await data.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+#endif
                         if (charsRead == 0)
                         {
                             break;

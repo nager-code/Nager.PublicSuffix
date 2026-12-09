@@ -1,0 +1,69 @@
+name: Update Unicode data
+
+# The library contains the tables of the Unicode IDNA Compatibility Processing (UTS #46).
+# The Unicode Consortium publishes a new version about once a year, this workflow creates
+# the tables of the latest version and opens a pull request if they have changed.
+
+on:
+  schedule:
+    - cron: '23 4 1 * *'
+  workflow_dispatch:
+
+jobs:
+  update:
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+    - name: Create the tables of the latest Unicode version
+      run: dotnet run --configuration Release --project src/Nager.PublicSuffix.UnicodeDataGenerator
+    - name: Check for changes
+      id: changes
+      run: |
+        if [ -z "$(git status --porcelain -- src README.md)" ]; then
+          echo "The Unicode data is up to date"
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        version=$(grep -oP 'UnicodeVersion = "\K[^"]+' src/Nager.PublicSuffix/Unicode/IdnaData.cs)
+        branch="unicode-data-$version"
+        if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+          echo "The branch $branch already exists"
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "changed=true" >> "$GITHUB_OUTPUT"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "branch=$branch" >> "$GITHUB_OUTPUT"
+    - name: Create pull request
+      if: steps.changes.outputs.changed == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.changes.outputs.version }}
+        BRANCH: ${{ steps.changes.outputs.branch }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git checkout -b "$BRANCH"
+        git add -- src README.md
+        git commit -m "Update Unicode data to version $VERSION"
+        git push origin "$BRANCH"
+        gh pr create \
+          --head "$BRANCH" \
+          --title "Update Unicode data to version $VERSION" \
+          --body "The tables of the library and the conformance tests of the unit tests are created from the Unicode Character Database $VERSION with \`src/Nager.PublicSuffix.UnicodeDataGenerator\`. The checks of this pull request do not start automatically, the tests have run in the workflow that created it."
+    - name: Test
+      # Runs after the pull request is created, a failure shows that the new version needs a change of the library
+      if: steps.changes.outputs.changed == 'true'
+      run: |
+        dotnet test src --configuration Release
+        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 dotnet test src --configuration Release --no-build --filter "FullyQualifiedName!~TurkishCulture&FullyQualifiedName!~IndependentOfCulture"

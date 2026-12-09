@@ -4,8 +4,11 @@ using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -156,6 +159,95 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             //A cancellation by the caller is not reported as a failure of the download
             await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A server that sends the headers and the first rules but then nothing more
+        /// </summary>
+        private static StubHttpMessageHandler CreateStalledHttpMessageHandler(out StalledStream stalledStream)
+        {
+            var stream = new StalledStream(Encoding.UTF8.GetBytes("// ===BEGIN ICANN DOMAINS===\ncom\nuk\n"));
+            stalledStream = stream;
+
+            return new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) });
+        }
+
+        /// <summary>
+        /// The timeout of the HttpClient ends with the headers of the response, the rule provider applies it to the complete download
+        /// </summary>
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_DownloadStalls_ThrowsRuleLoadExceptionAfterTimeout()
+        {
+            using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out var stalledStream)) { Timeout = TimeSpan.FromMilliseconds(250) };
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            var stopwatch = Stopwatch.StartNew();
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+            stopwatch.Stop();
+
+            //The cause must be visible without a logger
+            Assert.IsInstanceOfType<TimeoutException>(exception.InnerException);
+            Assert.Contains("timeout of the HttpClient (00:00:00.2500000)", exception.Message);
+            Assert.Contains(DefaultDataUrl, exception.Message);
+
+            Assert.IsGreaterThanOrEqualTo(200, stopwatch.ElapsedMilliseconds);
+            Assert.IsLessThan(30000, stopwatch.ElapsedMilliseconds);
+
+            //The connection is closed and the incomplete list is not used
+            Assert.IsTrue(stalledStream.IsDisposed);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_DownloadStalls_KeepsExistingRules()
+        {
+            HttpContent responseContent = new StringContent(RuleData);
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = responseContent }))
+            {
+                Timeout = TimeSpan.FromMilliseconds(250)
+            };
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            await ruleProvider.BuildAsync();
+            var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+            responseContent = new StreamContent(new StalledStream(Encoding.UTF8.GetBytes("com\nuk\n")));
+
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+            Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A pending read does not observe the cancellation token, the cancellation must end it anyway
+        /// </summary>
+        [TestMethod]
+        [Timeout(60000)]
+        public async Task BuildAsync_DownloadStallsAndCanceled_ThrowsOperationCanceledException()
+        {
+            using var httpClient = new HttpClient(CreateStalledHttpMessageHandler(out var stalledStream)) { Timeout = Timeout.InfiniteTimeSpan };
+            using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            //A cancellation by the caller is not reported as a failure of the download
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
+
+            Assert.IsTrue(stalledStream.IsDisposed);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_HttpClientWithoutTimeout_LoadsRules()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData)) { Timeout = Timeout.InfiniteTimeSpan };
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            await ruleProvider.BuildAsync();
+
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
         }
     }
 }

@@ -18,7 +18,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="cancellationToken">Token to cancel the operation.</param>
         /// <remarks>If the rules cannot be loaded, the rules of a previous successful call are kept.</remarks>
         /// <exception cref="Exceptions.RuleLoadException">
-        /// The rules cannot be loaded (source not available, no rule or an invalid rule in the data),
+        /// The rules cannot be loaded (source not available, download not completed within the timeout, no rule or an invalid rule in the data),
         /// the cause is available via <see cref="System.Exception.InnerException"/>.
         /// </exception>
         /// <exception cref="System.OperationCanceledException">The operation was canceled via <paramref name="cancellationToken"/>.</exception>

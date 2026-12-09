@@ -54,8 +54,12 @@ namespace Nager.PublicSuffix.RuleParsers
 
             while (!this.IsCompleted)
             {
+#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
+                await this.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+#else
                 cancellationToken.ThrowIfCancellationRequested();
                 await this.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+#endif
             }
         }
 

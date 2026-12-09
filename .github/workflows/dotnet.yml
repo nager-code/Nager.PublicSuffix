@@ -35,6 +35,14 @@ jobs:
       working-directory: ./src
       run: |
         dotnet test --configuration Release --no-restore --no-build --verbosity normal
+    - name: Test without ICU
+      # The Unicode tables are part of the library, the results must not depend on the Unicode data of the operating system.
+      # The tests that need the Turkish culture cannot run without this data.
+      working-directory: ./src
+      env:
+        DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+      run: |
+        dotnet test --configuration Release --no-restore --no-build --filter "FullyQualifiedName!~TurkishCulture&FullyQualifiedName!~IndependentOfCulture"
     - name: Build project and generate NuGet package
       run: |
         dotnet pack --configuration Release --output $GITHUB_WORKSPACE/out src/Nager.PublicSuffix/Nager.PublicSuffix.csproj

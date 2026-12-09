@@ -42,6 +42,10 @@ namespace Nager.PublicSuffix
         /// <summary>
         /// Fully qualified domain name (FQDN)
         /// </summary>
+        /// <remarks>
+        /// The <see cref="DomainParser"/> returns the domain in its canonical form (lower case, mapping of IDNA) and without trailing dot,
+        /// the other properties are parts of this text.
+        /// </remarks>
         public string FullyQualifiedDomainName { get; }
 
         /// <summary>
