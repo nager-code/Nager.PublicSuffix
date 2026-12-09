@@ -52,24 +52,24 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
         /// </summary>
         public bool IsExpired { get; set; }
 
-        public bool IsCacheValid()
+        public Task<bool> IsCacheValidAsync(CancellationToken cancellationToken = default)
         {
-            return this.Data != null && !this.IsExpired;
+            return Task.FromResult(this.Data != null && !this.IsExpired);
         }
 
-        public Task<string> GetAsync()
+        public Task<string> GetAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult(this.Data);
         }
 
-        public Task SetAsync(string data)
+        public Task SetAsync(string data, CancellationToken cancellationToken = default)
         {
             this.Data = data;
 
             return Task.CompletedTask;
         }
 
-        public Task<TextReader> GetReaderAsync()
+        public Task<TextReader> GetReaderAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult<TextReader>(this.Data == null ? null : new StringReader(this.Data));
         }

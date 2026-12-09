@@ -4,6 +4,7 @@ using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Nager.PublicSuffix.UnitTest.RuleProviders
@@ -39,7 +40,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
 
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
             Assert.IsNull(await cacheProvider.GetAsync());
         }
 
@@ -51,7 +52,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await cacheProvider.SetAsync("com\nco.uk");
 
             Assert.IsTrue(File.Exists(Path.Combine(this._cachePath, CacheFileName)));
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
             Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
         }
 
@@ -84,11 +85,11 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await cacheProvider.SetAsync("com");
 
             this.SetAgeOfCacheFile(TimeSpan.FromHours(23));
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
             Assert.AreEqual("com", await cacheProvider.GetAsync());
 
             this.SetAgeOfCacheFile(TimeSpan.FromHours(25));
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
             Assert.IsNull(await cacheProvider.GetAsync());
         }
 
@@ -99,10 +100,10 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await cacheProvider.SetAsync("com");
 
             this.SetAgeOfCacheFile(TimeSpan.FromMinutes(30));
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
 
             this.SetAgeOfCacheFile(TimeSpan.FromMinutes(90));
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
             Assert.IsNull(await cacheProvider.GetAsync());
         }
 
@@ -121,7 +122,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await cacheProvider.SetAsync("com");
 
             this.SetAgeOfCacheFile(TimeSpan.FromHours(25));
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
 
             //The expiration is only checked by IsCacheValid
             using var reader = await cacheProvider.GetReaderAsync();
@@ -142,7 +143,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 await cacheProvider.SetAsync(source);
             }
 
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
             Assert.AreEqual(data, await cacheProvider.GetAsync());
 
             using var reader = await cacheProvider.GetReaderAsync();
@@ -158,6 +159,47 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             using var source = new ChunkedStringReader(new string('x', 20000), 1000, failAtPosition: 10000);
             await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync(source));
+
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+
+            //No temporary file is left
+            Assert.HasCount(1, Directory.GetFiles(this._cachePath));
+        }
+
+        [TestMethod]
+        public async Task CanceledToken_ReadMethods_ThrowOperationCanceledException()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => cacheProvider.IsCacheValidAsync(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => cacheProvider.GetAsync(cancellationTokenSource.Token));
+            await Assert.ThrowsAsync<OperationCanceledException>(() => cacheProvider.GetReaderAsync(cancellationTokenSource.Token));
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SetAsync_CanceledToken_ExistingCacheFileIsKept(bool useReader)
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+
+            if (useReader)
+            {
+                using var source = new StringReader("com");
+                await Assert.ThrowsAsync<OperationCanceledException>(() => cacheProvider.SetAsync(source, cancellationTokenSource.Token));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<OperationCanceledException>(() => cacheProvider.SetAsync("com", cancellationTokenSource.Token));
+            }
 
             Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
 
@@ -185,7 +227,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             //The cache provider does not create the directory
             Assert.IsFalse(Directory.Exists(missingPath));
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
         }
 
         /// <summary>
@@ -199,16 +241,16 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
             await cacheProvider.SetAsync("com\nco.uk");
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
 
             this.SetAgeOfCacheFile(TimeSpan.FromDays(-days));
 
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
             Assert.IsNull(await cacheProvider.GetAsync());
 
             //The next download replaces the file
             await cacheProvider.SetAsync("com");
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
             Assert.AreEqual("com", await cacheProvider.GetAsync());
         }
 
@@ -223,7 +265,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             this.SetAgeOfCacheFile(TimeSpan.FromMinutes(-2));
 
-            Assert.IsTrue(cacheProvider.IsCacheValid());
+            Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
             Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
         }
 
@@ -384,14 +426,14 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
                 //The directory is created with the first cache file
                 Assert.IsFalse(Directory.Exists(applicationDataPath));
-                Assert.IsFalse(cacheProvider.IsCacheValid());
+                Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
                 Assert.IsNull(await cacheProvider.GetAsync());
                 Assert.IsNull(await cacheProvider.GetReaderAsync());
                 Assert.IsFalse(Directory.Exists(applicationDataPath));
 
                 await cacheProvider.SetAsync("com\nco.uk");
 
-                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
                 Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
                 CollectionAssert.AreEqual(new[] { cacheProvider.CacheFilePath }, Directory.GetFiles(cacheDirectoryPath));
 
