@@ -80,54 +80,31 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
 
-            //The timeout of the HttpClient ends with the headers of the response, the timeout is applied to the complete download
-            using var downloadTimeout = new DownloadTimeout(this._httpClient, cancellationToken);
-
             try
             {
-                //Parse the rules while the response is received, the response is not buffered
-                using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, downloadTimeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
-                }
-
-                using var pendingReadRegistration = downloadTimeout.EndPendingReadsOnCancellation(response);
-                using var reader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
-
-                if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, downloadTimeout.Token).ConfigureAwait(false))
-                {
-                    throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
-                }
-            }
-            catch (Exception exception) when (downloadTimeout.HasElapsed)
-            {
-                var ruleLoadException = downloadTimeout.CreateException(this._dataFileUrl, exception);
-                this._logger.LogError(ruleLoadException, $"{nameof(BuildAsync)} - Failure on download");
-
-                throw ruleLoadException;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                //A cancellation by the caller is not a failure of the download
-                throw;
-            }
-            catch (Exception exception) when (cancellationToken.IsCancellationRequested)
-            {
-                //A pending read that is ended by the disposal of the response does not fail with an OperationCanceledException
-                throw new OperationCanceledException("The download was canceled", exception, cancellationToken);
+                await HttpRuleDownloader.DownloadAsync(this._httpClient, this._dataFileUrl, this.BuildFromResponseAsync, cancellationToken).ConfigureAwait(false);
             }
             catch (RuleLoadException exception)
             {
+                //A cancellation by the caller is not a failure of the download, it is not logged
                 this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
                 throw;
             }
-            catch (Exception exception)
-            {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+        }
 
-                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
+        /// <summary>
+        /// Parse the rules while the response is received, the response is not buffered
+        /// </summary>
+        private async Task BuildFromResponseAsync(
+            HttpResponseMessage response,
+            CancellationToken cancellationToken)
+        {
+            using var reader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
+
+            if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
+            {
+                throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
             }
         }
     }

@@ -120,15 +120,11 @@ namespace Nager.PublicSuffix.RuleProviders
 
             try
             {
-                await this.BuildFromUrlAsync(cancellationToken).ConfigureAwait(false);
+                await HttpRuleDownloader.DownloadAsync(this._httpClient, this._dataFileUrl, this.BuildFromResponseAsync, cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (RuleLoadException exception)
             {
-                //A cancellation by the caller is not a failure of the download
-                throw;
-            }
-            catch (Exception exception)
-            {
+                //A cancellation by the caller is not a failure of the download, the expired cache is not used
                 var useExpiredCache = ignoreCache == false && cacheIsUnusable == false && base.GetDomainDataStructure() == null;
                 if (useExpiredCache && await this.TryBuildFromExpiredCacheAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -139,12 +135,7 @@ namespace Nager.PublicSuffix.RuleProviders
 
                 this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
 
-                if (exception is RuleLoadException)
-                {
-                    throw;
-                }
-
-                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
+                throw;
             }
         }
 
@@ -210,60 +201,39 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <summary>
-        /// Build the rules with the data of the url and store the data in the cache
+        /// Build the rules with the content of the response and store the data in the cache
         /// </summary>
-        private async Task BuildFromUrlAsync(CancellationToken cancellationToken)
+        private async Task BuildFromResponseAsync(
+            HttpResponseMessage response,
+            CancellationToken cancellationToken)
         {
-            //The timeout of the HttpClient ends with the headers of the response, the timeout is applied to the complete download
-            using var downloadTimeout = new DownloadTimeout(this._httpClient, cancellationToken);
+            if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
+            {
+                await this.BuildFromResponseAsync(response, streamingCacheProvider, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+#if NET
+            var ruleData = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+#else
+            var ruleData = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+#endif
+
+            //Validate the data before it is stored in the cache
+            using var reader = new StringReader(ruleData);
+            if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false))
+            {
+                throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
+            }
 
             try
             {
-                using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, downloadTimeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
-                }
-
-                using var pendingReadRegistration = downloadTimeout.EndPendingReadsOnCancellation(response);
-
-                if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
-                {
-                    await this.BuildFromResponseAsync(response, streamingCacheProvider, downloadTimeout.Token).ConfigureAwait(false);
-                    return;
-                }
-
-#if NET
-                var ruleData = await response.Content.ReadAsStringAsync(downloadTimeout.Token).ConfigureAwait(false);
-#else
-                var ruleData = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-#endif
-
-                //Validate the data before it is stored in the cache
-                using var reader = new StringReader(ruleData);
-                if (!await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, downloadTimeout.Token).ConfigureAwait(false))
-                {
-                    throw new RuleLoadException($"The data from {this._dataFileUrl} does not contain a rule");
-                }
-
-                try
-                {
-                    await this._cacheProvider.SetAsync(ruleData).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-                {
-                    //The rules are loaded, a failure of the cache must not make them unusable
-                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
-                }
+                await this._cacheProvider.SetAsync(ruleData).ConfigureAwait(false);
             }
-            catch (Exception exception) when (downloadTimeout.HasElapsed)
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
-                throw downloadTimeout.CreateException(this._dataFileUrl, exception);
-            }
-            catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is not OperationCanceledException)
-            {
-                //A pending read that is ended by the disposal of the response does not fail with an OperationCanceledException
-                throw new OperationCanceledException("The download was canceled", exception, cancellationToken);
+                //The rules are loaded, a failure of the cache must not make them unusable
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
             }
         }
 
