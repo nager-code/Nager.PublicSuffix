@@ -16,7 +16,10 @@ namespace Nager.PublicSuffix.DomainNormalizers
         /// </summary>
         /// <param name="domain">The input of <see cref="IDomainParser.Parse(string)"/></param>
         /// <param name="normalizedDomain">The domain in its canonical form and in the notation of the input (unicode or punycode), a label in punycode stays in punycode (<c>xn--mnchen-3ya.de</c>)</param>
-        /// <param name="labels">The labels of the domain in unicode notation and in reverse order (<c>de</c>, <c>münchen</c>), the rules are compared with them</param>
+        /// <param name="labels">
+        /// The labels of the domain in unicode notation and in reverse order (<c>de</c>, <c>münchen</c>), the rules are compared with them.
+        /// The <see cref="DomainParser"/> does not change the list, an implementation can return the same list for several calls.
+        /// </param>
         /// <returns>False if the input is not a valid domain</returns>
         bool TryNormalize(
             string domain,
