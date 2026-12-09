@@ -3,6 +3,10 @@ using System.Buffers;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+#if !NET
+using Nager.PublicSuffix.Polyfills;
+using System.Runtime.InteropServices;
+#endif
 
 namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 {
@@ -37,6 +41,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <param name="cachePath">
         /// The directory of the cache file. The default is the directory <c>Nager.PublicSuffix</c> in the local application data of the user
         /// (<c>%LOCALAPPDATA%</c> on Windows, <c>~/.local/share</c> on Linux, <c>~/Library/Application Support</c> on macOS), it is created if it does not exist.
+        /// On Linux and macOS only the user can access a directory that is created (<c>rwx------</c>).
         /// A directory that is passed here must exist and should only be writable for the user of the application.
         /// </param>
         /// <param name="cacheTimeToLive"></param>
@@ -84,6 +89,13 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             {
                 //Only the user can access the cache directory
                 Directory.CreateDirectory(directoryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return;
+            }
+#else
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                //Only the user can access the cache directory
+                UnixDirectory.CreateUserOnlyDirectory(directoryPath!);
                 return;
             }
 #endif
@@ -199,8 +211,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 #if NET
                 File.Move(temporaryFilePath, this._cacheFilePath, overwrite: true);
 #else
-                File.Delete(this._cacheFilePath);
-                File.Move(temporaryFilePath, this._cacheFilePath);
+                ReplaceCacheFile(temporaryFilePath, this._cacheFilePath);
 #endif
             }
             catch
@@ -217,5 +228,34 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 throw;
             }
         }
+
+#if !NET
+        /// <summary>
+        /// Replaces the cache file without deleting it first, a reader does not find the cache file missing
+        /// and a second process that writes the cache file at the same time does not fail.
+        /// <c>File.Move</c> with overwrite is only available as of .NET Core 3.0.
+        /// </summary>
+        /// <remarks>
+        /// <c>File.Replace</c> renames the file on Linux and macOS and uses <c>ReplaceFile</c> on Windows, it requires an existing cache file.
+        /// On Linux and macOS the rename replaces a symbolic link at the path of the cache file and not its target.
+        /// </remarks>
+        private static void ReplaceCacheFile(string temporaryFilePath, string cacheFilePath)
+        {
+            if (!File.Exists(cacheFilePath))
+            {
+                try
+                {
+                    File.Move(temporaryFilePath, cacheFilePath);
+                    return;
+                }
+                catch (IOException) when (File.Exists(cacheFilePath))
+                {
+                    //Another process has created the cache file in the meantime, it is replaced
+                }
+            }
+
+            File.Replace(temporaryFilePath, cacheFilePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+        }
+#endif
     }
 }

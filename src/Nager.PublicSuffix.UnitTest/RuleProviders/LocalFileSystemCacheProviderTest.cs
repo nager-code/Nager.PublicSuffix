@@ -276,6 +276,28 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             CollectionAssert.AreEqual(new[] { Path.Combine(this._cachePath, CacheFileName) }, Directory.GetFiles(this._cachePath));
         }
 
+        /// <summary>
+        /// Two instances of an application can write the cache file at the same time, the cache file is replaced and never deleted
+        /// </summary>
+        [TestMethod]
+        public async Task SetAsync_ConcurrentWriters_AllSucceed()
+        {
+            var contents = new[] { "com", "net", "org", "de" };
+
+            for (var round = 0; round < 20; round++)
+            {
+                var cachePath = Path.Combine(this._cachePath, $"round{round}");
+                Directory.CreateDirectory(cachePath);
+
+                var cacheProviders = contents.Select(_ => new LocalFileSystemCacheProvider(cachePath: cachePath)).ToArray();
+
+                await Task.WhenAll(cacheProviders.Select((cacheProvider, index) => Task.Run(() => cacheProvider.SetAsync(contents[index]))));
+
+                CollectionAssert.AreEqual(new[] { Path.Combine(cachePath, CacheFileName) }, Directory.GetFiles(cachePath));
+                CollectionAssert.Contains(contents, await cacheProviders[0].GetAsync());
+            }
+        }
+
         [TestMethod]
         public async Task SetAsync_CacheDirectoryDoesNotExist_ThrowsDirectoryNotFoundException()
         {
