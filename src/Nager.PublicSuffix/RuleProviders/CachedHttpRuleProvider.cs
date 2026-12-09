@@ -9,6 +9,7 @@ using Nager.PublicSuffix.RuleParsers;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -96,6 +97,12 @@ namespace Nager.PublicSuffix.RuleProviders
         /// The expired data is not used if <paramref name="ignoreCache"/> is <c>true</c> or if rules of a previous call are available,
         /// in both cases the failure of the download is reported with a <see cref="RuleLoadException"/>.
         /// </para>
+        /// <para>
+        /// If the cache has expired and the cache provider stores the validators of the download (<see cref="IRevalidatingCacheProvider"/>,
+        /// for example the <see cref="LocalFileSystemCacheProvider"/>), the server is asked whether the list has changed (<c>If-None-Match</c>, <c>If-Modified-Since</c>).
+        /// An unchanged list is not downloaded again, the expiration of the cache starts again and the data of the cache is used.
+        /// With <paramref name="ignoreCache"/> the list is always downloaded.
+        /// </para>
         /// </remarks>
         public override async Task BuildAsync(
             bool ignoreCache = false,
@@ -120,7 +127,12 @@ namespace Nager.PublicSuffix.RuleProviders
 
             try
             {
-                await this.BuildFromUrlAsync(cancellationToken).ConfigureAwait(false);
+                //After the cache has expired the server is asked whether the list has changed, an unchanged list is not downloaded again
+                var cacheIsRevalidated = ignoreCache == false && cacheIsUnusable == false && await this.TryRevalidateCacheAsync(cancellationToken).ConfigureAwait(false);
+                if (!cacheIsRevalidated)
+                {
+                    await this.BuildFromUrlAsync(cacheValidators: null, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -210,16 +222,99 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <summary>
+        /// Ask the server with the validators of the expired cache whether the list has changed (conditional request)
+        /// </summary>
+        /// <remarks>
+        /// If the list has changed, the server sends the new list and the rules are built with it.
+        /// If the list is unchanged (<c>304 Not Modified</c>), the expiration of the cache starts again and the rules are built with the data of the cache.
+        /// </remarks>
+        /// <returns><c>false</c> if the cache has no validators or its data cannot be used, the list must be downloaded in this case</returns>
+        private async Task<bool> TryRevalidateCacheAsync(CancellationToken cancellationToken)
+        {
+            if (this._cacheProvider is not IRevalidatingCacheProvider revalidatingCacheProvider)
+            {
+                return false;
+            }
+
+            CacheValidators? cacheValidators;
+            try
+            {
+                cacheValidators = await revalidatingCacheProvider.GetValidatorsAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the validators of the cache");
+                return false;
+            }
+
+            if (cacheValidators == null)
+            {
+                return false;
+            }
+
+            if (await this.BuildFromUrlAsync(cacheValidators, cancellationToken).ConfigureAwait(false))
+            {
+                //The list has changed, the new list is loaded
+                return true;
+            }
+
+            if (await this.TryRenewCacheAsync(revalidatingCacheProvider, cacheValidators, cancellationToken).ConfigureAwait(false) &&
+                await this.TryBuildFromCacheAsync(cancellationToken).ConfigureAwait(false))
+            {
+                this._logger.LogInformation($"{nameof(BuildAsync)} - The list has not changed, use data from cache");
+                return true;
+            }
+
+            this._logger.LogWarning($"{nameof(BuildAsync)} - The list has not changed but the data of the cache cannot be used, the list is downloaded");
+            return false;
+        }
+
+        /// <summary>
+        /// The expiration of the cache starts again, the server has confirmed that the data is unchanged
+        /// </summary>
+        /// <returns><c>false</c> if the cache contains other data now or cannot be renewed</returns>
+        private async Task<bool> TryRenewCacheAsync(
+            IRevalidatingCacheProvider revalidatingCacheProvider,
+            CacheValidators cacheValidators,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await revalidatingCacheProvider.RenewAsync(cacheValidators, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on renewing the cache");
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Build the rules with the data of the url and store the data in the cache
         /// </summary>
-        private async Task BuildFromUrlAsync(CancellationToken cancellationToken)
+        /// <param name="cacheValidators">The validators of the cache for a conditional request, null for a download of the list</param>
+        /// <param name="cancellationToken"></param>
+        /// <returns><c>false</c> if the server reports that the list of <paramref name="cacheValidators"/> is unchanged (<c>304 Not Modified</c>), nothing is loaded in this case</returns>
+        private async Task<bool> BuildFromUrlAsync(
+            CacheValidators? cacheValidators,
+            CancellationToken cancellationToken)
         {
             //The timeout of the HttpClient ends with the headers of the response, the timeout is applied to the complete download
             using var downloadTimeout = new DownloadTimeout(this._httpClient, cancellationToken);
 
             try
             {
-                using var response = await this._httpClient.GetAsync(this._dataFileUrl, HttpCompletionOption.ResponseHeadersRead, downloadTimeout.Token).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, this._dataFileUrl);
+                cacheValidators?.AddTo(request);
+
+                using var response = await this._httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadTimeout.Token).ConfigureAwait(false);
+
+                //Only a request with validators can be answered with 304, without validators the status code is an error
+                if (cacheValidators != null && response.StatusCode == HttpStatusCode.NotModified)
+                {
+                    return false;
+                }
+
                 if (!response.IsSuccessStatusCode)
                 {
                     throw new RuleLoadException($"Cannot load file from {this._dataFileUrl} StatusCode:{(int)response.StatusCode}");
@@ -230,7 +325,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
                 {
                     await this.BuildFromResponseAsync(response, streamingCacheProvider, downloadTimeout.Token).ConfigureAwait(false);
-                    return;
+                    return true;
                 }
 
 #if NET
@@ -255,6 +350,8 @@ namespace Nager.PublicSuffix.RuleProviders
                     //The rules are loaded, a failure of the cache must not make them unusable
                     this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
                 }
+
+                return true;
             }
             catch (Exception exception) when (downloadTimeout.HasElapsed)
             {
@@ -282,11 +379,21 @@ namespace Nager.PublicSuffix.RuleProviders
             using var responseReader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
             using var validatingReader = new RuleValidatingTextReader(responseReader, ruleParser, this._dataFileUrl);
 
+            //With the validators of the response the next request after the expiration of the cache can be a conditional request
+            var responseValidators = CacheValidators.FromResponse(response);
+
             try
             {
                 try
                 {
-                    await cacheProvider.SetAsync(validatingReader, cancellationToken).ConfigureAwait(false);
+                    if (responseValidators != null && cacheProvider is IRevalidatingCacheProvider revalidatingCacheProvider)
+                    {
+                        await revalidatingCacheProvider.SetAsync(validatingReader, responseValidators, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await cacheProvider.SetAsync(validatingReader, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception exception) when (!validatingReader.HasFailed && (exception is IOException || exception is UnauthorizedAccessException))
                 {
