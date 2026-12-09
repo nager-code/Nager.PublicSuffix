@@ -37,7 +37,7 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 
 ### Analyze a Domain Using the Online Public Suffix List With a Cache
 
-The list is downloaded only if the cache is empty or expired.
+The list is downloaded only if the cache is empty or expired, after the expiration the server is asked whether the list has changed (`ETag`, `Last-Modified`) and an unchanged list is not downloaded again.
 The `LocalFileSystemCacheProvider` stores the list in a file in the local application data of the user (directory `Nager.PublicSuffix`), it expires after one day.
 The directory can be changed via `cachePath`, it should only be writable for the user of the application.
 

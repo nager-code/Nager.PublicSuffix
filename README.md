@@ -100,6 +100,10 @@ The cache file is trusted, everyone who can write it controls the rules of the `
 
 A download is validated before it is stored in the cache. An error page of a proxy or an empty response never replaces the cached list.
 
+After the cache has expired, the `CachedHttpRuleProvider` asks the server whether the list has changed: it sends the `ETag` and the `Last-Modified` time of the last download (`If-None-Match`, `If-Modified-Since`). If the list is unchanged, the server answers with `304 Not Modified` without the list, the expiration of the cache starts again and the rules are built with the cached list. The list is only downloaded again if it has changed, this reduces the load on publicsuffix.org. With `ignoreCache: true` the list is always downloaded.
+
+The `LocalFileSystemCacheProvider` stores these values in a second file next to the cache file (`publicsuffixcache.dat.validators`) together with the SHA-256 hash of the cache file, they are only used as long as the cache file has this content. An own cache provider supports conditional requests with the interface `IRevalidatingCacheProvider`, a cache provider that only implements `ICacheProvider` or `IStreamingCacheProvider` downloads the complete list after every expiration.
+
 ### Use a Local File
 
 ```cs

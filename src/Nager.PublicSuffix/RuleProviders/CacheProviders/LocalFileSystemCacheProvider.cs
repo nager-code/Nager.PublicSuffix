@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Buffers;
+using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 #if !NET
@@ -13,15 +16,26 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
     /// <summary>
     /// LocalFileSystemCacheProvider, write the data to a cache file in a directory of the user
     /// </summary>
-    public class LocalFileSystemCacheProvider : IStreamingCacheProvider
+    /// <remarks>
+    /// The validators of a download (<c>ETag</c>, <c>Last-Modified</c>) are stored in a second file next to the cache file (<c>publicsuffixcache.dat.validators</c>)
+    /// together with the SHA-256 hash of the cache file, they are only used as long as the cache file has this content.
+    /// </remarks>
+    public class LocalFileSystemCacheProvider : IRevalidatingCacheProvider
     {
         private const int BufferSize = 4096;
         private const string DefaultDirectoryName = "Nager.PublicSuffix";
+
+        private const string ValidatorsFileExtension = ".validators";
+        private const int MaximumValidatorsFileLength = 4096;
+        private const string HashKey = "sha256";
+        private const string EntityTagKey = "etag";
+        private const string LastModifiedKey = "last-modified";
 
         //The clock of a file server can differ from the local clock
         private static readonly TimeSpan MaximumClockDifference = TimeSpan.FromMinutes(5);
 
         private readonly string _cacheFilePath;
+        private readonly string _validatorsFilePath;
         private readonly bool _createDirectory;
         private readonly TimeSpan _timeToLive;
 
@@ -29,6 +43,11 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// The path of the cache file
         /// </summary>
         public string CacheFilePath { get { return this._cacheFilePath; } }
+
+        /// <summary>
+        /// The path of the file with the validators of the cache file
+        /// </summary>
+        internal string ValidatorsFilePath { get { return this._validatorsFilePath; } }
 
         /// <summary>
         /// LocalFileSystemCacheProvider
@@ -61,6 +80,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 
             this._createDirectory = cachePath == null;
             this._cacheFilePath = Path.Combine(cachePath ?? GetDefaultCachePath(), cacheFileName);
+            this._validatorsFilePath = this._cacheFilePath + ValidatorsFileExtension;
         }
 
         private static string GetDefaultCachePath()
@@ -164,12 +184,89 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         }
 
         /// <inheritdoc/>
-        public async Task SetAsync(
+        /// <remarks>The data has no validators, the validators of the previous data are removed.</remarks>
+        public Task SetAsync(
             TextReader data,
             CancellationToken cancellationToken = default)
         {
+            return this.WriteAsync(data, validators: null, cancellationToken);
+        }
+
+        /// <inheritdoc/>
+        /// <exception cref="ArgumentNullException"><paramref name="validators"/> is null.</exception>
+        public Task SetAsync(
+            TextReader data,
+            CacheValidators validators,
+            CancellationToken cancellationToken = default)
+        {
+            if (validators == null)
+            {
+                throw new ArgumentNullException(nameof(validators));
+            }
+
+            return this.WriteAsync(data, validators, cancellationToken);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>The validators are only returned if the cache file has the content that was stored with them.</remarks>
+        public async Task<CacheValidators?> GetValidatorsAsync(CancellationToken cancellationToken = default)
+        {
+            var storedValidators = this.ReadValidatorsFile();
+            if (storedValidators == null)
+            {
+                return null;
+            }
+
+            string hash;
+            try
+            {
+                hash = await ComputeHashAsync(this._cacheFilePath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException || exception is DirectoryNotFoundException)
+            {
+                return null;
+            }
+
+            //Another writer has replaced the cache file, the validators belong to the previous content
+            if (!string.Equals(hash, storedValidators.Value.Hash, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return storedValidators.Value.Validators;
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>The time of the last change of the cache file is set to the current time, the time to live starts again.</remarks>
+        /// <exception cref="ArgumentNullException"><paramref name="validators"/> is null.</exception>
+        public async Task<bool> RenewAsync(
+            CacheValidators validators,
+            CancellationToken cancellationToken = default)
+        {
+            if (validators == null)
+            {
+                throw new ArgumentNullException(nameof(validators));
+            }
+
+            var currentValidators = await this.GetValidatorsAsync(cancellationToken).ConfigureAwait(false);
+            if (!validators.Equals(currentValidators))
+            {
+                return false;
+            }
+
+            File.SetLastWriteTimeUtc(this._cacheFilePath, DateTime.UtcNow);
+
+            return true;
+        }
+
+        private async Task WriteAsync(
+            TextReader data,
+            CacheValidators? validators,
+            CancellationToken cancellationToken)
+        {
             //Write into a temporary file first, an aborted download must not leave an incomplete cache file
             var temporaryFilePath = $"{this._cacheFilePath}.{Guid.NewGuid():N}.tmp";
+            string? temporaryValidatorsFilePath = null;
 
             if (this._createDirectory)
             {
@@ -208,25 +305,194 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                     ArrayPool<char>.Shared.Return(buffer);
                 }
 
-#if NET
-                File.Move(temporaryFilePath, this._cacheFilePath, overwrite: true);
-#else
-                ReplaceCacheFile(temporaryFilePath, this._cacheFilePath);
-#endif
+                if (validators != null)
+                {
+                    //The hash binds the validators to this content, they are not used for a cache file that another writer has replaced
+                    var hash = await ComputeHashAsync(temporaryFilePath, cancellationToken).ConfigureAwait(false);
+
+                    temporaryValidatorsFilePath = $"{this._validatorsFilePath}.{Guid.NewGuid():N}.tmp";
+                    WriteValidatorsFile(temporaryValidatorsFilePath, hash, validators);
+                }
+
+                ReplaceFile(temporaryFilePath, this._cacheFilePath);
+
+                if (temporaryValidatorsFilePath != null)
+                {
+                    ReplaceFile(temporaryValidatorsFilePath, this._validatorsFilePath);
+                }
+                else
+                {
+                    this.DeleteValidatorsFile();
+                }
             }
             catch
             {
-                try
+                DeleteTemporaryFile(temporaryFilePath);
+
+                if (temporaryValidatorsFilePath != null)
                 {
-                    File.Delete(temporaryFilePath);
-                }
-                catch (IOException)
-                {
-                    //The failure of the cleanup must not hide the original exception
+                    DeleteTemporaryFile(temporaryValidatorsFilePath);
                 }
 
                 throw;
             }
+        }
+
+        private static void DeleteTemporaryFile(string temporaryFilePath)
+        {
+            try
+            {
+                File.Delete(temporaryFilePath);
+            }
+            catch (IOException)
+            {
+                //The failure of the cleanup must not hide the original exception
+            }
+        }
+
+        private void DeleteValidatorsFile()
+        {
+            try
+            {
+                File.Delete(this._validatorsFilePath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                //The validators contain the hash of their cache file, they are not used for the new content anyway
+            }
+        }
+
+        /// <summary>
+        /// The SHA-256 hash of the file in hexadecimal notation
+        /// </summary>
+        private static async Task<string> ComputeHashAsync(string filePath, CancellationToken cancellationToken)
+        {
+            using var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var incrementalHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+            var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+            try
+            {
+                int bytesRead;
+                while ((bytesRead = await fileStream.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    incrementalHash.AppendData(buffer, 0, bytesRead);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            return BitConverter.ToString(incrementalHash.GetHashAndReset()).Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Writes the validators with the hash of their cache file, one line per value (<c>sha256:</c>, <c>etag:</c>, <c>last-modified:</c>)
+        /// </summary>
+        private static void WriteValidatorsFile(string filePath, string hash, CacheValidators validators)
+        {
+            var content = new StringBuilder();
+            content.Append(HashKey).Append(':').Append(hash).Append('\n');
+
+            if (validators.EntityTag != null)
+            {
+                content.Append(EntityTagKey).Append(':').Append(validators.EntityTag).Append('\n');
+            }
+
+            if (validators.LastModified.HasValue)
+            {
+                content.Append(LastModifiedKey).Append(':').Append(validators.LastModified.Value.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            }
+
+            File.WriteAllText(filePath, content.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+
+        /// <summary>
+        /// Reads the validators and the hash of the cache file they belong to
+        /// </summary>
+        /// <returns>null if the file does not exist or is not valid</returns>
+        private (string Hash, CacheValidators Validators)? ReadValidatorsFile()
+        {
+            string[] lines;
+            try
+            {
+                var fileInfo = new FileInfo(this._validatorsFilePath);
+                if (!fileInfo.Exists || fileInfo.Length > MaximumValidatorsFileLength)
+                {
+                    return null;
+                }
+
+                lines = File.ReadAllLines(this._validatorsFilePath);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException || exception is DirectoryNotFoundException)
+            {
+                return null;
+            }
+
+            string? hash = null;
+            string? entityTag = null;
+            DateTimeOffset? lastModified = null;
+
+            foreach (var line in lines)
+            {
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                var separatorIndex = line.IndexOf(':');
+                if (separatorIndex <= 0)
+                {
+                    return null;
+                }
+
+                var value = line.Substring(separatorIndex + 1);
+                switch (line.Substring(0, separatorIndex))
+                {
+                    case HashKey:
+                        hash = value;
+                        break;
+
+                    case EntityTagKey:
+                        //The value is sent to the server, a value that is not an entity tag makes the file invalid
+                        if (!CacheValidators.IsValidEntityTag(value))
+                        {
+                            return null;
+                        }
+
+                        entityTag = value;
+                        break;
+
+                    case LastModifiedKey:
+                        if (!DateTimeOffset.TryParseExact(value, "R", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedLastModified))
+                        {
+                            return null;
+                        }
+
+                        lastModified = parsedLastModified;
+                        break;
+                }
+            }
+
+            if (hash == null || (entityTag == null && lastModified == null))
+            {
+                return null;
+            }
+
+            return (hash, new CacheValidators(entityTag, lastModified));
+        }
+
+        /// <summary>
+        /// Moves the temporary file to the path of the file, an existing file is replaced
+        /// </summary>
+        private static void ReplaceFile(string temporaryFilePath, string filePath)
+        {
+#if NET
+            File.Move(temporaryFilePath, filePath, overwrite: true);
+#else
+            ReplaceCacheFile(temporaryFilePath, filePath);
+#endif
         }
 
 #if !NET
