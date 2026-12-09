@@ -1,7 +1,10 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 
 namespace Nager.PublicSuffix.UnitTest
 {
@@ -58,6 +61,17 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("foo!bar", "Rule contains invalid character '!'")]
         [DataRow("www.!ck", "Rule contains invalid character '!'")]
         [DataRow("!!www.ck", "Rule contains invalid character '!'")]
+        //A rule is converted with the mapping of IDNA like a domain, a rule that IDNA rejects can never match a domain
+        [DataRow("xn--zz.com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("*.xn--zz.com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("!www.xn--zz.com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("xn--example-.com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("\u0301com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("\uFF0A.com", "Rule contains invalid punycode or a character that IDNA does not allow")]
+        [DataRow("a.\u00AD.com", "Rule contains empty part")]
+        [DataRow("com\u3002", "Rule contains empty part")]
+        [DataRow("\uFF0Ecom", "Rule contains empty part")]
+        [DataRow("a\u2488com", "Rule contains invalid punycode or a character that IDNA does not allow")]
         public void Constructor_InvalidRuleData_ThrowsFormatException(string ruleData, string expectedMessage)
         {
             var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));
@@ -70,7 +84,7 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("co.uk", "co.uk", TldRuleType.Normal, 2)]
         [DataRow("COM", "com", TldRuleType.Normal, 1)]
         [DataRow("公司.cn", "公司.cn", TldRuleType.Normal, 2)]
-        [DataRow("xn--55qx5d.cn", "xn--55qx5d.cn", TldRuleType.Normal, 2)]
+        [DataRow("xn--55qx5d.cn", "公司.cn", TldRuleType.Normal, 2)]
         [DataRow("foo-bar_1.com", "foo-bar_1.com", TldRuleType.Normal, 2)]
         [DataRow("ไทย", "ไทย", TldRuleType.Normal, 1)]
         [DataRow("*.com", "*.com", TldRuleType.Wildcard, 2)]
@@ -92,6 +106,83 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.AreEqual(expectedType, tldRule.Type);
             Assert.AreEqual(expectedLabelCount, tldRule.LabelCount);
             Assert.AreEqual(expectedName, tldRule.ToString());
+        }
+
+        /// <summary>
+        /// The labels of a domain are compared in their canonical form, a rule in another notation is converted to this form
+        /// </summary>
+        [TestMethod]
+        //A label in punycode is decoded
+        [DataRow("xn--55qx5d.cn", "\u516C\u53F8.cn", TldRuleType.Normal, 2)]
+        [DataRow("XN--55QX5D.CN", "\u516C\u53F8.cn", TldRuleType.Normal, 2)]
+        [DataRow("xn--mnchen-3ya.de", "m\u00FCnchen.de", TldRuleType.Normal, 2)]
+        [DataRow("*.xn--55qx5d.cn", "*.\u516C\u53F8.cn", TldRuleType.Wildcard, 3)]
+        [DataRow("!www.xn--55qx5d.cn", "www.\u516C\u53F8.cn", TldRuleType.WildcardException, 2)]
+        //A letter with a combining mark becomes the composed letter (normalization form C)
+        [DataRow("mu\u0308nchen.de", "m\u00FCnchen.de", TldRuleType.Normal, 2)]
+        [DataRow("*.mu\u0308nchen.de", "*.m\u00FCnchen.de", TldRuleType.Wildcard, 3)]
+        //Upper case outside of ASCII becomes lower case
+        [DataRow("M\u00DCNCHEN.DE", "m\u00FCnchen.de", TldRuleType.Normal, 2)]
+        //A fullwidth letter is replaced, an invisible character is removed
+        [DataRow("\uFF43\uFF4F.\uFF55\uFF4B", "co.uk", TldRuleType.Normal, 2)]
+        [DataRow("c\u00ADo.uk", "co.uk", TldRuleType.Normal, 2)]
+        //A label separator of IDNA is a full stop
+        [DataRow("co\uFF0Euk", "co.uk", TldRuleType.Normal, 2)]
+        [DataRow("*.co\u3002uk", "*.co.uk", TldRuleType.Wildcard, 3)]
+        [DataRow("!www\uFF61ck", "www.ck", TldRuleType.WildcardException, 1)]
+        public void Constructor_RuleInOtherNotation_IsConvertedToCanonicalForm(
+            string ruleData,
+            string expectedName,
+            TldRuleType expectedType,
+            int expectedLabelCount)
+        {
+            var tldRule = new TldRule(ruleData);
+
+            Assert.AreEqual(expectedName, tldRule.Name);
+            Assert.AreEqual(expectedType, tldRule.Type);
+            Assert.AreEqual(expectedLabelCount, tldRule.LabelCount);
+        }
+
+        /// <summary>
+        /// The Public Suffix List contains every rule in its canonical form, the conversion does not change a rule of the list
+        /// </summary>
+        [TestMethod]
+        public void Constructor_EveryRuleOfTheList_KeepsItsName()
+        {
+            var ruleCount = 0;
+            var failures = new List<string>();
+
+            foreach (var line in File.ReadLines(PublicSuffixListSnapshot.FilePath))
+            {
+                var ruleData = line.Trim();
+                if (ruleData.Length == 0 || ruleData.StartsWith("//", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                ruleCount++;
+
+                var tldRule = new TldRule(ruleData);
+                var expectedName = ruleData.TrimStart('!');
+
+                if (!string.Equals(expectedName, tldRule.Name, StringComparison.Ordinal))
+                {
+                    failures.Add($"{ruleData} has the name {tldRule.Name}");
+                }
+            }
+
+            Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+            Assert.IsGreaterThan(9000, ruleCount);
+        }
+
+        [TestMethod]
+        public void Equals_RuleInPunycodeAndUnicode_IsEqual()
+        {
+            var tldRule1 = new TldRule("xn--55qx5d.cn");
+            var tldRule2 = new TldRule("\u516C\u53F8.cn");
+
+            Assert.IsTrue(tldRule1.Equals(tldRule2));
+            Assert.AreEqual(tldRule1.GetHashCode(), tldRule2.GetHashCode());
         }
 
         [TestMethod]

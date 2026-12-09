@@ -125,6 +125,8 @@ var ruleProvider = new StaticRuleProvider(new[]
 var domainParser = new DomainParser(ruleProvider);
 ```
 
+A rule is converted to the [canonical form](#canonical-form) like a domain. A rule in punycode (`xn--55qx5d.cn`) or with upper case, fullwidth letters or combining marks matches the same domains as the rule in its canonical form (`公司.cn`), `TldRule.Name` contains this form. A rule that IDNA does not allow, for example a rule with invalid punycode, is rejected with a `FormatException`.
+
 ### Use Only ICANN Rules
 
 The list has two parts: the ICANN part with the suffixes of the registries (`com`, `co.uk`) and the private part with suffixes of companies (`github.io`, `blogspot.com`). All rule providers that read the list use both parts by default.
@@ -288,6 +290,8 @@ Before the rules are applied, a domain is converted to its canonical form with t
 
 The processing uses the settings of a browser (nontransitional processing with the checks for the text direction and for joiners). The letter `ß` is kept, `faß.de` and `fass.de` are different domains.
 
+The rules are converted in the same way, a label in punycode is decoded. The name of a rule (`TldRule.Name`) contains its labels in Unicode, for example `公司.cn` for the rule `xn--55qx5d.cn`.
+
 A domain that IDNA does not allow is not a domain, `Parse` returns `null` for it.
 
 - A character that is not allowed, for example a character that is not assigned, a private use character or a control character for the text direction
@@ -449,6 +453,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
 - An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
+- A rule is converted to the canonical form too. An own rule in punycode (`xn--55qx5d.cn`) or in another notation of Unicode never matched in version 3, now it matches like the rule in its canonical form. `TldRule.Name` contains the labels in Unicode (`公司.cn`), a rule that IDNA does not allow is rejected with a `FormatException`. The rules of the Public Suffix List are already in their canonical form and do not change.
 - The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
 ### API
