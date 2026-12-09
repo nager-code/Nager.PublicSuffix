@@ -22,9 +22,41 @@ namespace Nager.PublicSuffix.DomainNormalizers
     /// A domain is not checked with the host name rules of the <see cref="Uri"/> class, a name like <c>mail.dkim1._domainkey.example.com</c> is valid.
     /// The <see cref="Uri"/> class only decides where the host of an url is, an url that it does not accept is invalid.
     /// </para>
+    /// <para>
+    /// The length of a label is only checked with <see cref="DomainNormalizer(bool)"/>, by default a domain is limited to 253 characters
+    /// in the notation of the input.
+    /// </para>
     /// </remarks>
     public class DomainNormalizer : IDomainNormalizer
     {
+        private readonly bool _checkDnsLengthLimits;
+
+        /// <summary>
+        /// Creates a domain normalizer that does not check the length of a label
+        /// </summary>
+        public DomainNormalizer()
+            : this(checkDnsLengthLimits: false)
+        {
+        }
+
+        /// <summary>
+        /// Creates a domain normalizer
+        /// </summary>
+        /// <param name="checkDnsLengthLimits">
+        /// True to accept only a domain that fits into the DNS: every label has at most 63 characters and the domain at most 253 characters,
+        /// both counted in the ACE form in which a label with characters outside of ASCII is written in punycode (<c>xn--mnchen-3ya</c>).
+        /// False to limit only the domain to 253 characters in the notation of the input, a label can be longer than 63 characters.
+        /// </param>
+        public DomainNormalizer(bool checkDnsLengthLimits)
+        {
+            this._checkDnsLengthLimits = checkDnsLengthLimits;
+        }
+
+        /// <summary>
+        /// True if the length limits of the DNS are checked, the <see cref="DomainParser"/> applies them also to the host of an <see cref="Uri"/>
+        /// </summary>
+        internal bool ChecksDnsLengthLimits => this._checkDnsLengthLimits;
+
         /// <inheritdoc/>
         public bool TryNormalize(
             string domain,
@@ -79,7 +111,20 @@ namespace Nager.PublicSuffix.DomainNormalizers
                 return false;
             }
 
-            return DomainNormalizerHelper.TryMapDomain(domain, out normalizedDomain, out labels);
+            if (!DomainNormalizerHelper.TryMapDomain(domain, out normalizedDomain, out labels))
+            {
+                return false;
+            }
+
+            //A label in Unicode can be short and its punycode longer than the DNS allows
+            if (this._checkDnsLengthLimits && !DomainNormalizerHelper.IsWithinDnsLengthLimits(labels))
+            {
+                normalizedDomain = null;
+                labels = null;
+                return false;
+            }
+
+            return true;
         }
     }
 }

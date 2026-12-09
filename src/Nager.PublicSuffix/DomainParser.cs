@@ -64,6 +64,14 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
+            // The length limits of the DNS are an option of the DomainNormalizer, they also apply to the host of an uri
+            if (this._domainNormalizer is DomainNormalizer domainNormalizer &&
+                domainNormalizer.ChecksDnsLengthLimits &&
+                !DomainNormalizerHelper.IsWithinDnsLengthLimits(parts))
+            {
+                return null;
+            }
+
             return this.GetDomainFromParts(mappedDomain, parts, out _);
         }
 

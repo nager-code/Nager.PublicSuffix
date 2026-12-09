@@ -250,6 +250,8 @@ The input of `Parse(string)` must be a domain. A host with port or path (`exampl
 
 A single trailing dot (`example.com.`) is removed. The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`. Upper case letters are converted to lower case. A domain with characters outside of ASCII must be valid for IDNA, see [Internationalized Domain Names](#internationalized-domain-names).
 
+The length of a label is not checked by default, a label can have more than the 63 characters that the DNS allows. The check can be switched on, see [Length Limits of the DNS](#length-limits-of-the-dns).
+
 ### Urls
 
 Use `Parse(Uri)` for an url. `Parse(string)` also accepts a string that starts with `http://` or `https://` and uses its host. `TryParse` and `IsValidDomain` only accept a domain.
@@ -325,6 +327,19 @@ var domainInfo = domainParser.Parse("mail.dkim1._domainkey.example.com");
 ```
 
 The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for `Parse(string)`, `TryParse` and `IsValidDomain`.
+
+#### Length Limits of the DNS
+
+By default the length of a label is not checked, only the domain is limited to 253 characters in the notation of the input. With `checkDnsLengthLimits: true` the `DomainNormalizer` only accepts a domain that fits into the DNS: every label has at most 63 characters and the domain at most 253 characters, both counted in the ACE form in which a label with characters outside of ASCII is written in punycode. A label in Unicode can be much shorter than its ACE form, `食狮` has 2 characters and `xn--85x722f` has 11.
+
+```cs
+var domainParser = new DomainParser(ruleProvider, new DomainNormalizer(checkDnsLengthLimits: true));
+
+var isValid = domainParser.IsValidDomain($"{new string('a', 64)}.com");
+//isValid = false
+```
+
+The limits apply to `Parse(string)`, `Parse(Uri)`, `TryParse` and `IsValidDomain`.
 
 ## ASP.NET Core Integration
 
@@ -446,7 +461,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 
 - `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
-- A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
+- A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked by default, only the length of the domain is limited (253 characters). Use `new DomainNormalizer(checkDnsLengthLimits: true)` for the limits of the DNS, see [Length Limits of the DNS](#length-limits-of-the-dns).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
 - An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
 - The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.

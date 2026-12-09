@@ -25,6 +25,11 @@ namespace Nager.PublicSuffix.DomainNormalizers
         /// </remarks>
         public const int MaximumDomainLength = 253;
 
+        /// <summary>
+        /// The maximum length of a label in the DNS, a label in punycode is counted with its prefix <c>xn--</c>
+        /// </summary>
+        public const int MaximumLabelLength = 63;
+
         private static readonly char[] UnicodeLabelSeparators = [IdeographicFullStop, FullwidthFullStop, HalfwidthIdeographicFullStop];
 
         //The characters that end the authority of an uri, the Uri class handles a backslash like a slash
@@ -220,6 +225,37 @@ namespace Nager.PublicSuffix.DomainNormalizers
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Checks the length limits of the DNS: a label has at most 63 characters and the domain at most 253 characters,
+        /// both in the ACE form in which a label with characters outside of ASCII is written in punycode (<c>xn--mnchen-3ya</c>)
+        /// </summary>
+        /// <remarks>
+        /// A label in Unicode can be much shorter than in the ACE form, <c>食狮</c> has 2 characters and <c>xn--85x722f</c> has 11.
+        /// </remarks>
+        /// <param name="labels">The labels of the mapped domain in Unicode, as <see cref="TryMapDomain"/> returns them</param>
+        /// <returns>False if a label or the domain is too long for the DNS</returns>
+        public static bool IsWithinDnsLengthLimits(List<string> labels)
+        {
+            //The labels are separated by dots
+            var domainLength = labels.Count - 1;
+
+            foreach (var label in labels)
+            {
+                var labelLength = UnicodeTable.IsAscii(label)
+                    ? label.Length
+                    : Punycode.Prefix.Length + Punycode.Encode(label).Length;
+
+                if (labelLength > MaximumLabelLength)
+                {
+                    return false;
+                }
+
+                domainLength += labelLength;
+            }
+
+            return domainLength <= MaximumDomainLength;
         }
 
         /// <summary>
