@@ -308,6 +308,26 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 File.Delete(cacheFilePath);
                 File.Move(temporaryFilePath, cacheFilePath);
             }
+            catch (IOException) when (File.Exists(temporaryFilePath) && IsSymbolicLink(cacheFilePath))
+            {
+                //On Windows File.Replace does not support a symbolic link at the path of the cache file (ERROR_SYMLINK_NOT_SUPPORTED),
+                //the link is removed and its target is not overwritten
+                File.Delete(cacheFilePath);
+                File.Move(temporaryFilePath, cacheFilePath);
+            }
+        }
+
+        private static bool IsSymbolicLink(string path)
+        {
+            try
+            {
+                //The attributes are those of the link itself and not of its target
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 #endif
     }
