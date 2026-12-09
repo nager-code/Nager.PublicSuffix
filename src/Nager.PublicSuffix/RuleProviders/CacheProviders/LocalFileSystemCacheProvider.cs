@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Buffers;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 #if !NET
 using Nager.PublicSuffix.Polyfills;
-using System.Runtime.InteropServices;
 #endif
 
 namespace Nager.PublicSuffix.RuleProviders.CacheProviders
@@ -28,6 +28,10 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <summary>
         /// The path of the cache file
         /// </summary>
+        /// <remarks>
+        /// Empty if no directory is passed and the user has no directory for the cache (for example an account without home directory),
+        /// the cache is not used in this case.
+        /// </remarks>
         public string CacheFilePath { get { return this._cacheFilePath; } }
 
         /// <summary>
@@ -36,11 +40,13 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <remarks>
         /// The cache file is trusted, everyone who can write it controls the rules of the domain parser.
         /// The default directory belongs therefore to the user and is not the temp directory, which is shared with other users on some systems.
+        /// If the user has no directory for the cache, the cache is not used: it is never valid and <see cref="SetAsync(TextReader, CancellationToken)"/>
+        /// throws an <see cref="IOException"/>. The <see cref="CachedHttpRuleProvider"/> logs a warning in this case and loads the rules without the cache.
         /// </remarks>
         /// <param name="cacheFileName"></param>
         /// <param name="cachePath">
-        /// The directory of the cache file. The default is the directory <c>Nager.PublicSuffix</c> in the local application data of the user
-        /// (<c>%LOCALAPPDATA%</c> on Windows, <c>~/.local/share</c> on Linux, <c>~/Library/Application Support</c> on macOS), it is created if it does not exist.
+        /// The directory of the cache file. The default is the directory <c>Nager.PublicSuffix</c> in the cache directory of the user
+        /// (<c>%LOCALAPPDATA%</c> on Windows, <c>$XDG_CACHE_HOME</c> or <c>~/.cache</c> on Linux, <c>~/Library/Caches</c> on macOS), it is created if it does not exist.
         /// On Linux and macOS only the user can access a directory that is created (<c>rwx------</c>).
         /// A directory that is passed here must exist and should only be writable for the user of the application.
         /// </param>
@@ -49,6 +55,22 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             string cacheFileName = "publicsuffixcache.dat",
             string? cachePath = null,
             TimeSpan? cacheTimeToLive = null)
+            : this(cacheFileName, cachePath ?? GetDefaultCacheDirectory(), createDirectory: cachePath == null, cacheTimeToLive)
+        {
+        }
+
+        /// <summary>
+        /// LocalFileSystemCacheProvider
+        /// </summary>
+        /// <param name="cacheFileName"></param>
+        /// <param name="directoryPath">The directory of the cache file, <c>null</c> if no directory is available</param>
+        /// <param name="createDirectory">The directory is created with the first cache file</param>
+        /// <param name="cacheTimeToLive"></param>
+        internal LocalFileSystemCacheProvider(
+            string cacheFileName,
+            string? directoryPath,
+            bool createDirectory,
+            TimeSpan? cacheTimeToLive)
         {
             if (cacheTimeToLive.HasValue)
             {
@@ -59,21 +81,75 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 this._timeToLive = TimeSpan.FromDays(1);
             }
 
-            this._createDirectory = cachePath == null;
-            this._cacheFilePath = Path.Combine(cachePath ?? GetDefaultCachePath(), cacheFileName);
+            this._createDirectory = createDirectory;
+
+            //Without a directory the cache is not used, a relative path would depend on the current directory
+            this._cacheFilePath = directoryPath == null ? string.Empty : Path.Combine(directoryPath, cacheFileName);
         }
 
-        private static string GetDefaultCachePath()
+        /// <summary>
+        /// Determines the default directory of the cache file for the current user and operating system
+        /// </summary>
+        /// <returns>The directory, <c>null</c> if the user has no directory for the cache</returns>
+        private static string? GetDefaultCacheDirectory()
         {
-            //The directory does not have to exist, it is created with the first cache file
-            var applicationDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-            if (string.IsNullOrEmpty(applicationDataPath))
+            return GetDefaultCacheDirectory(
+                isWindows: RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
+                isMacOS: RuntimeInformation.IsOSPlatform(OSPlatform.OSX),
+                localApplicationDataPath: Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+                homePath: Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify),
+                xdgCacheHome: Environment.GetEnvironmentVariable("XDG_CACHE_HOME"));
+        }
+
+        /// <summary>
+        /// Determines the default directory of the cache file
+        /// </summary>
+        /// <remarks>
+        /// The directory does not have to exist, it is created with the first cache file.
+        /// The temp directory is never used, it is shared with other users on some systems.
+        /// </remarks>
+        /// <param name="isWindows">The application runs on Windows</param>
+        /// <param name="isMacOS">The application runs on macOS</param>
+        /// <param name="localApplicationDataPath">The local application data of the user, the cache directory on Windows</param>
+        /// <param name="homePath">The home directory of the user</param>
+        /// <param name="xdgCacheHome">The value of the environment variable <c>XDG_CACHE_HOME</c></param>
+        /// <returns>The directory, <c>null</c> if the user has no directory for the cache</returns>
+        internal static string? GetDefaultCacheDirectory(
+            bool isWindows,
+            bool isMacOS,
+            string? localApplicationDataPath,
+            string? homePath,
+            string? xdgCacheHome)
+        {
+            string? cacheHomePath = null;
+
+            if (isWindows)
             {
-                //The user has no directory, for example an account without home directory
-                return Path.GetTempPath();
+                cacheHomePath = localApplicationDataPath;
+            }
+            else if (isMacOS)
+            {
+                if (homePath is { Length: > 0 })
+                {
+                    cacheHomePath = Path.Combine(homePath, "Library", "Caches");
+                }
+            }
+            else if (xdgCacheHome is { Length: > 0 } && Path.IsPathRooted(xdgCacheHome))
+            {
+                //XDG Base Directory Specification: a relative path is not valid and is ignored
+                cacheHomePath = xdgCacheHome;
+            }
+            else if (homePath is { Length: > 0 })
+            {
+                cacheHomePath = Path.Combine(homePath, ".cache");
             }
 
-            return Path.Combine(applicationDataPath, DefaultDirectoryName);
+            if (cacheHomePath is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            return Path.Combine(cacheHomePath, DefaultDirectoryName);
         }
 
         private void CreateDirectory()
@@ -107,6 +183,11 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <remarks>A cache file with a time stamp in the future is not valid, such a file would never expire.</remarks>
         public bool IsCacheValid()
         {
+            if (this._cacheFilePath.Length == 0)
+            {
+                return false;
+            }
+
             var fileInfo = new FileInfo(this._cacheFilePath);
             if (!fileInfo.Exists)
             {
@@ -147,6 +228,11 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <inheritdoc/>
         public Task<TextReader?> GetReaderAsync()
         {
+            if (this._cacheFilePath.Length == 0)
+            {
+                return Task.FromResult<TextReader?>(null);
+            }
+
             try
             {
                 //FileShare.Delete allows the replacement of the cache file while it is read
@@ -168,6 +254,12 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             TextReader data,
             CancellationToken cancellationToken = default)
         {
+            if (this._cacheFilePath.Length == 0)
+            {
+                //Handled like a directory that is not writable
+                throw new IOException("The user has no directory for the cache, pass the directory via cachePath");
+            }
+
             //Write into a temporary file first, an aborted download must not leave an incomplete cache file
             var temporaryFilePath = $"{this._cacheFilePath}.{Guid.NewGuid():N}.tmp";
 

@@ -1,4 +1,4 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
@@ -281,6 +281,27 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             {
                 Directory.Delete(cachePath, recursive: true);
             }
+        }
+
+        /// <summary>
+        /// The user has no directory for the cache (account without home directory), the rules are loaded without the cache
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_CacheWithoutDirectory_LoadsRulesWithoutCache()
+        {
+            var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
+            using var httpClient = new HttpClient(httpMessageHandler);
+            var cacheProvider = new LocalFileSystemCacheProvider("publicsuffixcache.dat", directoryPath: null, createDirectory: true, cacheTimeToLive: null);
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+            await ruleProvider.BuildAsync();
+            await ruleProvider.BuildAsync();
+
+            //The list is downloaded with every call, like with a directory that is not writable
+            Assert.HasCount(2, httpMessageHandler.RequestUrls);
+            Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
+            VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Warning, "cannot be stored in the cache", Times.Exactly(2));
         }
 
         [TestMethod]
