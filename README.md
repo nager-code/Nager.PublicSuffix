@@ -88,15 +88,17 @@ var domainParser = new DomainParser(ruleProvider);
 var domainInfo = domainParser.Parse("example.com");
 ```
 
-The default directory of the cache file is `Nager.PublicSuffix` in the local application data of the user, it is created with the first download.
+The default directory of the cache file is `Nager.PublicSuffix` in the cache directory of the user, it is created with the first download. On Linux and macOS only the user can access it.
 
-| Operating system | Default directory                                  |
-| ---------------- | -------------------------------------------------- |
-| Windows          | `%LOCALAPPDATA%\Nager.PublicSuffix`                |
-| Linux            | `~/.local/share/Nager.PublicSuffix`                |
-| macOS            | `~/Library/Application Support/Nager.PublicSuffix` |
+| Operating system | Default directory                                                     |
+| ---------------- | --------------------------------------------------------------------- |
+| Windows          | `%LOCALAPPDATA%\Nager.PublicSuffix`                                   |
+| Linux            | `$XDG_CACHE_HOME/Nager.PublicSuffix` or `~/.cache/Nager.PublicSuffix` |
+| macOS            | `~/Library/Caches/Nager.PublicSuffix`                                 |
 
 The cache file is trusted, everyone who can write it controls the rules of the `DomainParser`. A directory that you pass via `cachePath` must exist and should only be writable for the user of the application, do not use a directory that is shared with other users. If the directory is not writable, the rules are loaded anyway: a warning is logged and the list is downloaded with every call of `BuildAsync`.
+
+The temp directory is never used, it is shared with other users on some systems. An account without home directory (for example a system account of a service) has no default directory: the cache is not used, `CacheFilePath` is empty, and the rules are loaded like with a directory that is not writable. Pass a directory via `cachePath` for such an account.
 
 A download is validated before it is stored in the cache. An error page of a proxy or an empty response never replaces the cached list.
 
@@ -421,7 +423,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
-| Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the local application data of the user |
+| Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the cache directory of the user, no cache without such a directory |
 
 Replace the check of the return value with a `try`/`catch`, see [Handle a Failure on Loading the Rules](#handle-a-failure-on-loading-the-rules).
 
