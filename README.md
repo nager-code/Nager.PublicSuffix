@@ -173,6 +173,8 @@ await ruleProvider.BuildAsync(); //CachedHttpRuleProvider: downloads the list on
 await ruleProvider.BuildAsync(ignoreCache: true); //always downloads the list
 ```
 
+A call of `BuildAsync` while another call of the same rule provider downloads the list does not start a second download, it waits and uses the new rules (for example the start of the application and an update in the background). If the running call fails, or with `ignoreCache: true`, the waiting call loads the list itself afterwards.
+
 ### Handle a Failure on Loading the Rules
 
 `BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
@@ -418,6 +420,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
+| Calls of `BuildAsync` at the same time  | Every call downloaded the list, the downloads ran in parallel    | One download, the other calls wait and use its rules        |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |

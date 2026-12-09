@@ -96,10 +96,22 @@ namespace Nager.PublicSuffix.RuleProviders
         /// The expired data is not used if <paramref name="ignoreCache"/> is <c>true</c> or if rules of a previous call are available,
         /// in both cases the failure of the download is reported with a <see cref="RuleLoadException"/>.
         /// </para>
+        /// <para>
+        /// A call while another call loads the rules does not start a second download, it waits and uses the rules of the running call.
+        /// If the running call fails, or if <paramref name="ignoreCache"/> is <c>true</c>, the call loads the rules itself after the running call.
+        /// </para>
         /// </remarks>
-        public override async Task BuildAsync(
+        public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
+        {
+            //With ignoreCache the caller wants a new download, the running call can use the cache
+            return base.RunBuildAsync(() => this.LoadAsync(ignoreCache, cancellationToken), useRulesOfRunningBuild: !ignoreCache, cancellationToken);
+        }
+
+        private async Task LoadAsync(
+            bool ignoreCache,
+            CancellationToken cancellationToken)
         {
             var cacheIsUnusable = false;
 
