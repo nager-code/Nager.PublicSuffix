@@ -43,6 +43,13 @@ jobs:
         DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
       run: |
         dotnet test --configuration Release --no-restore --no-build --filter "FullyQualifiedName!~TurkishCulture&FullyQualifiedName!~IndependentOfCulture"
+    - name: Test the .NET Standard builds
+      # Every application up to .NET 9 uses a .NET Standard build of the library, the tests run with these builds too.
+      # The tests are built again with the other build of the library, this step must follow the steps with --no-build.
+      working-directory: ./src
+      run: |
+        dotnet test Nager.PublicSuffix.UnitTest --configuration Release --no-restore -p:LibraryTargetFramework=netstandard2.1
+        dotnet test Nager.PublicSuffix.UnitTest --configuration Release --no-restore -p:LibraryTargetFramework=netstandard2.0
     - name: Build project and generate NuGet package
       run: |
         dotnet pack --configuration Release --output $GITHUB_WORKSPACE/out src/Nager.PublicSuffix/Nager.PublicSuffix.csproj

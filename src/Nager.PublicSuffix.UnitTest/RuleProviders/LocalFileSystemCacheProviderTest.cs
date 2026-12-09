@@ -265,6 +265,32 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
         }
 
+        /// <summary>
+        /// A symbolic link without target at the path of the cache file is replaced, the write does not create its target
+        /// </summary>
+        [TestMethod]
+        public async Task SetAsync_CacheFileIsSymbolicLinkWithoutTarget_LinkIsReplaced()
+        {
+            var targetFilePath = Path.Combine(this._cachePath, "missing.txt");
+            var cacheFilePath = Path.Combine(this._cachePath, CacheFileName);
+
+            try
+            {
+                File.CreateSymbolicLink(cacheFilePath, targetFilePath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Assert.Inconclusive($"A symbolic link cannot be created. {exception.Message}");
+            }
+
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            Assert.IsFalse(File.Exists(targetFilePath));
+            Assert.IsNull(new FileInfo(cacheFilePath).LinkTarget);
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+        }
+
         [TestMethod]
         public async Task SetAsync_LeavesNoTemporaryFile()
         {
@@ -274,6 +300,28 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await cacheProvider.SetAsync("com");
 
             CollectionAssert.AreEqual(new[] { Path.Combine(this._cachePath, CacheFileName) }, Directory.GetFiles(this._cachePath));
+        }
+
+        /// <summary>
+        /// Two instances of an application can write the cache file at the same time, the cache file is replaced and never deleted
+        /// </summary>
+        [TestMethod]
+        public async Task SetAsync_ConcurrentWriters_AllSucceed()
+        {
+            var contents = new[] { "com", "net", "org", "de" };
+
+            for (var round = 0; round < 20; round++)
+            {
+                var cachePath = Path.Combine(this._cachePath, $"round{round}");
+                Directory.CreateDirectory(cachePath);
+
+                var cacheProviders = contents.Select(_ => new LocalFileSystemCacheProvider(cachePath: cachePath)).ToArray();
+
+                await Task.WhenAll(cacheProviders.Select((cacheProvider, index) => Task.Run(() => cacheProvider.SetAsync(contents[index]))));
+
+                CollectionAssert.AreEqual(new[] { Path.Combine(cachePath, CacheFileName) }, Directory.GetFiles(cachePath));
+                CollectionAssert.Contains(contents, await cacheProviders[0].GetAsync());
+            }
         }
 
         [TestMethod]

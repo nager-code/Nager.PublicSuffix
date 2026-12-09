@@ -16,7 +16,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Nager.PublicSuffix\Nager.PublicSuffix.csproj" />
+    <!--
+      The tests use the .NET 10 build of the library. Every application up to .NET 9 uses a .NET Standard build,
+      the property LibraryTargetFramework runs the tests with it: dotnet test -p:LibraryTargetFramework=netstandard2.1
+    -->
+    <ProjectReference Include="..\Nager.PublicSuffix\Nager.PublicSuffix.csproj">
+      <SetTargetFramework Condition="'$(LibraryTargetFramework)' != ''">TargetFramework=$(LibraryTargetFramework)</SetTargetFramework>
+    </ProjectReference>
   </ItemGroup>
 
   <ItemGroup>
