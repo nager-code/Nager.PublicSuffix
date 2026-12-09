@@ -254,7 +254,16 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 }
             }
 
-            File.Replace(temporaryFilePath, cacheFilePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            try
+            {
+                File.Replace(temporaryFilePath, cacheFilePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            }
+            catch (FileNotFoundException) when (File.Exists(temporaryFilePath))
+            {
+                //File.Replace follows a symbolic link at the path of the cache file, a link without target is removed and its target is not created
+                File.Delete(cacheFilePath);
+                File.Move(temporaryFilePath, cacheFilePath);
+            }
         }
 #endif
     }

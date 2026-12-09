@@ -265,6 +265,32 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
         }
 
+        /// <summary>
+        /// A symbolic link without target at the path of the cache file is replaced, the write does not create its target
+        /// </summary>
+        [TestMethod]
+        public async Task SetAsync_CacheFileIsSymbolicLinkWithoutTarget_LinkIsReplaced()
+        {
+            var targetFilePath = Path.Combine(this._cachePath, "missing.txt");
+            var cacheFilePath = Path.Combine(this._cachePath, CacheFileName);
+
+            try
+            {
+                File.CreateSymbolicLink(cacheFilePath, targetFilePath);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Assert.Inconclusive($"A symbolic link cannot be created. {exception.Message}");
+            }
+
+            var cacheProvider = new LocalFileSystemCacheProvider(cachePath: this._cachePath);
+            await cacheProvider.SetAsync("com\nco.uk");
+
+            Assert.IsFalse(File.Exists(targetFilePath));
+            Assert.IsNull(new FileInfo(cacheFilePath).LinkTarget);
+            Assert.AreEqual("com\nco.uk", await cacheProvider.GetAsync());
+        }
+
         [TestMethod]
         public async Task SetAsync_LeavesNoTemporaryFile()
         {
