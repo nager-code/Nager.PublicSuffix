@@ -459,4 +459,5 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - `LoadFromUrlAsync` of the `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` was removed.
 - The protected field `_domainDataStructure` of the `BaseRuleProvider` was removed. Own rule providers use `SetDomainDataStructure` or `CreateDomainDataStructure`.
 - `TldRule` rejects a rule with whitespace or other invalid characters with a `FormatException`, also an exception rule with only one label (`!com`) or with a wildcard (`!*.foo`). `Equals` compares the name and the type of the rule.
+- `TldRule.ToString()` of an exception rule returns the rule as it is written in the list (`!www.ck`), `new TldRule(rule.ToString())` creates the same rule. `Name` is unchanged (`www.ck`). The properties of `TldRule` have no setter.
 - The `DomainParser` no longer changes the list of labels that an own `IDomainNormalizer` returns, the domain normalizer can return the same list for several calls.
