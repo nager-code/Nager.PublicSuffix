@@ -1,5 +1,9 @@
-﻿using Nager.PublicSuffix.Extensions;
+﻿using Nager.PublicSuffix.DomainNormalizers;
+using Nager.PublicSuffix.Extensions;
+using Nager.PublicSuffix.Unicode;
 using System;
+using System.Collections.Generic;
+using System.Text;
 
 namespace Nager.PublicSuffix.Models
 {
@@ -35,13 +39,20 @@ namespace Nager.PublicSuffix.Models
         /// A wildcard is only valid as the complete left-most label (<c>*.foo</c>),
         /// <c>bar.*.foo</c>, <c>*.*.foo</c> and <c>*bar.foo</c> are not valid rules of the Public Suffix List.
         /// An exception rule excepts a domain from a wildcard rule (<c>!www.ck</c> for <c>*.ck</c>), it has at least two labels and no wildcard.
+        /// <para>
+        /// The rule is converted to the canonical form of a domain with the mapping of IDNA (UTS #46), the same mapping as for a domain:
+        /// a label in punycode is decoded (<c>xn--55qx5d.cn</c> becomes <c>公司.cn</c>), upper case becomes lower case,
+        /// a character like a fullwidth letter is replaced and a letter with a combining mark becomes the composed letter (normalization form C).
+        /// <see cref="Name"/> contains this form, a rule in another notation matches the same domains.
+        /// </para>
         /// </remarks>
         /// <param name="ruleData"></param>
         /// <param name="division"></param>
         /// <exception cref="ArgumentException">The rule is empty</exception>
         /// <exception cref="FormatException">
         /// The rule contains an empty label, an invalid character or a wildcard that is not valid,
-        /// or it is an exception rule with only one label or with a wildcard
+        /// or it is an exception rule with only one label or with a wildcard,
+        /// or a label contains invalid punycode or a character that IDNA does not allow
         /// </exception>
         public TldRule(string ruleData, TldRuleDivision division = TldRuleDivision.Unknown)
         {
@@ -72,6 +83,8 @@ namespace Nager.PublicSuffix.Models
 
             if (isExceptionRule)
             {
+                var name = NormalizeName(ruleData.Substring(1), isWildcardRule: false, ref labelCount);
+
                 //The public suffix of an exception rule is the rule without its left-most label, it must not be empty
                 if (labelCount < 2)
                 {
@@ -79,21 +92,96 @@ namespace Nager.PublicSuffix.Models
                 }
 
                 this.Type = TldRuleType.WildcardException;
-                this.Name = ruleData.Substring(1).ToLowerInvariant();
+                this.Name = name;
                 this.LabelCount = labelCount - 1; //Left-most label is removed for Wildcard Exceptions
             }
-            else if (ruleData.IndexOf('*') >= 0)
+            else if (ruleData[0] == '*')
             {
+                //The wildcard is only valid as complete left-most label
                 this.Type = TldRuleType.Wildcard;
-                this.Name = ruleData.ToLowerInvariant();
+                this.Name = NormalizeName(ruleData, isWildcardRule: true, ref labelCount);
                 this.LabelCount = labelCount;
             }
             else
             {
                 this.Type = TldRuleType.Normal;
-                this.Name = ruleData.ToLowerInvariant();
+                this.Name = NormalizeName(ruleData, isWildcardRule: false, ref labelCount);
                 this.LabelCount = labelCount;
             }
+        }
+
+        /// <summary>
+        /// Converts the name of the rule to the canonical form of a domain, the labels of a domain are compared in this form
+        /// </summary>
+        /// <param name="name">The validated rule without the exception marker</param>
+        /// <param name="isWildcardRule">The left-most label is the wildcard</param>
+        /// <param name="labelCount">The number of labels, a label separator of IDNA (<c>。</c>, <c>．</c> and <c>｡</c>) becomes a full stop</param>
+        /// <returns>The name in the canonical form, the labels in Unicode</returns>
+        private static string NormalizeName(string name, bool isWildcardRule, ref int labelCount)
+        {
+            //Nearly all rules of the list are already canonical, such a rule is not split into labels
+            if (IsCanonicalAscii(name))
+            {
+                return name;
+            }
+
+            var suffix = isWildcardRule ? name.Substring(2) : name;
+
+            if (!DomainNormalizerHelper.TryMapDomain(suffix, out var mappedSuffix, out var labels))
+            {
+                throw new FormatException("Rule contains invalid punycode or a character that IDNA does not allow");
+            }
+
+            //An ignored character like a soft hyphen is removed, a label can become empty
+            foreach (var label in labels)
+            {
+                if (label.Length == 0)
+                {
+                    throw new FormatException("Rule contains empty part");
+                }
+            }
+
+            labelCount = isWildcardRule ? labels.Count + 1 : labels.Count;
+
+            //The mapped suffix keeps a label in punycode, the rule contains the label in Unicode like the labels of a domain
+            var normalizedSuffix = mappedSuffix.IndexOf(Punycode.Prefix, StringComparison.Ordinal) < 0
+                ? mappedSuffix
+                : JoinInReverseOrder(labels);
+
+            return isWildcardRule ? "*." + normalizedSuffix : normalizedSuffix;
+        }
+
+        /// <summary>
+        /// Checks if the name contains only ASCII characters, no upper case and no label in punycode
+        /// </summary>
+        private static bool IsCanonicalAscii(string name)
+        {
+            foreach (var character in name)
+            {
+                if (character >= 0x80 || (character >= 'A' && character <= 'Z'))
+                {
+                    return false;
+                }
+            }
+
+            return name.IndexOf(Punycode.Prefix, StringComparison.Ordinal) < 0;
+        }
+
+        private static string JoinInReverseOrder(List<string> labels)
+        {
+            var builder = new StringBuilder();
+
+            for (var i = labels.Count - 1; i >= 0; i--)
+            {
+                builder.Append(labels[i]);
+
+                if (i > 0)
+                {
+                    builder.Append('.');
+                }
+            }
+
+            return builder.ToString();
         }
 
         /// <summary>
