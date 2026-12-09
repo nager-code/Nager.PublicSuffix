@@ -236,8 +236,15 @@ namespace Nager.PublicSuffix.UnitTest
                 this._labels = labels;
             }
 
+            /// <summary>
+            /// The inputs of all calls
+            /// </summary>
+            public List<string> Domains { get; } = new List<string>();
+
             public bool TryNormalize(string domain, out string normalizedDomain, out List<string> labels)
             {
+                this.Domains.Add(domain);
+
                 normalizedDomain = this._normalizedDomain;
                 labels = this._labels;
 
@@ -277,6 +284,83 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.IsFalse(domainParser.IsValidDomain("www.example.co.uk"));
             Assert.IsFalse(domainParser.TryParse("www.example.co.uk", out var domainInfo));
             Assert.IsNull(domainInfo);
+        }
+
+        //The own domain normalizer gets the host of the uri, also of an url with port, path and a trailing dot
+        [DataRow("https://input.example:8443/path?query=1", "input.example")]
+        [DataRow("http://input.example./", "input.example.")]
+        [DataRow("ftp://input.example", "input.example")]
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizer_IsUsedForParseUri(string uri, string expectedHost)
+        {
+            var domainNormalizer = new FixedDomainNormalizer(true, "www.example.co.uk", new List<string> { "uk", "co", "example", "www" });
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            var domainInfo = domainParser.Parse(new Uri(uri));
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("www.example.co.uk", domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual("example.co.uk", domainInfo.RegistrableDomain);
+            Assert.AreEqual("co.uk", domainInfo.TopLevelDomain);
+            CollectionAssert.AreEqual(new[] { expectedHost }, domainNormalizer.Domains);
+        }
+
+        /// <summary>
+        /// A host with characters outside of ASCII is passed as it is written in the uri, the Uri class changes it depending on the operating system
+        /// </summary>
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerAndUnicodeHost_GetsHostAsWritten()
+        {
+            var domainNormalizer = new FixedDomainNormalizer(true, "www.example.co.uk", new List<string> { "uk", "co", "example", "www" });
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            Assert.IsNotNull(domainParser.Parse(new Uri("https://www.ｍünchen.co.uk/path")));
+            CollectionAssert.AreEqual(new[] { "www.ｍünchen.co.uk" }, domainNormalizer.Domains);
+        }
+
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerReturnsFalseForUri_ReturnsNull()
+        {
+            var domainNormalizer = new FixedDomainNormalizer(false, null, null);
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            Assert.IsNull(domainParser.Parse(new Uri("https://www.example.co.uk/path")));
+            CollectionAssert.AreEqual(new[] { "www.example.co.uk" }, domainNormalizer.Domains);
+        }
+
+        //An uri without host is not passed to the own domain normalizer
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerAndRelativeUri_ReturnsNull()
+        {
+            var domainNormalizer = new FixedDomainNormalizer(true, "www.example.co.uk", new List<string> { "uk", "co", "example", "www" });
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            Assert.IsNull(domainParser.Parse(new Uri("/path", UriKind.Relative)));
+            Assert.IsEmpty(domainNormalizer.Domains);
+        }
+
+        /// <summary>
+        /// The DomainNormalizer of the library as second parameter is the same as the default, Parse(Uri) uses its own handling of the host
+        /// </summary>
+        [DataRow("https://sub.test.co.uk:8443/path?query=1")]
+        [DataRow("https://www.MÜNCHEN.co.uk/")]
+        [DataRow("https://www.xn--mnchen-3ya.co.uk./")]
+        [DataRow("https://example.co.uk/")]
+        [DataRow("https://co.uk/")]
+        [DataRow("https://localhost/")]
+        [DataRow("https://127.0.0.1/")]
+        [DataRow("mailto:user@example.co.uk")]
+        [TestMethod]
+        public void DomainParser_DomainNormalizerOfLibrary_ParseUriLikeDefault(string uri)
+        {
+            var ruleProvider = new StaticRuleProvider(new List<TldRule> { new TldRule("uk"), new TldRule("co.uk") });
+
+            var expectedDomainInfo = new DomainParser(ruleProvider).Parse(new Uri(uri));
+            var domainInfo = new DomainParser(ruleProvider, new DomainNormalizer()).Parse(new Uri(uri));
+
+            Assert.AreEqual(expectedDomainInfo?.FullyQualifiedDomainName, domainInfo?.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedDomainInfo?.RegistrableDomain, domainInfo?.RegistrableDomain);
+            Assert.AreEqual(expectedDomainInfo?.TopLevelDomain, domainInfo?.TopLevelDomain);
         }
 
         /// <summary>
