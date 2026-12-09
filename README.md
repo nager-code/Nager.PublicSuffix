@@ -388,15 +388,15 @@ public class RuleUpdateService(IRuleProvider ruleProvider, ILogger<RuleUpdateSer
 
 A domain is parsed in less than one microsecond, this includes an internationalized domain name and its conversion to the canonical form. The values are measured with [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) and the complete public suffix list, the rules are loaded once and are not part of the measurement.
 
-| Domain                          | `UriDomainNormalizer` (default) | `IdnMappingDomainNormalizer` |
-| ------------------------------- | ------------------------------: | ---------------------------: |
-| `example.com`                   |                  0.3 μs / 400 B |               0.2 μs / 280 B |
-| `www.amazon.co.uk`              |                  0.4 μs / 568 B |               0.2 μs / 440 B |
-| `www.city.kawasaki.jp`          |                  0.4 μs / 592 B |               0.3 μs / 456 B |
-| `www.食狮.公司.cn`              |                  0.8 μs / 728 B |               0.4 μs / 416 B |
-| `www.xn--85x722f.xn--55qx5d.cn` |                  0.7 μs / 728 B |               0.6 μs / 576 B |
-| `sub.test.unlisted`             |                  0.3 μs / 528 B |               0.2 μs / 400 B |
-| `sub..example.com` (invalid)    |                  0.3 μs / 440 B |               0.1 μs / 192 B |
+| Domain                          | Mean time | Allocated memory |
+| ------------------------------- | --------: | ---------------: |
+| `example.com`                   |    0.2 μs |            280 B |
+| `www.amazon.co.uk`              |    0.2 μs |            440 B |
+| `www.city.kawasaki.jp`          |    0.3 μs |            456 B |
+| `www.食狮.公司.cn`              |    0.4 μs |            416 B |
+| `www.xn--85x722f.xn--55qx5d.cn` |    0.6 μs |            576 B |
+| `sub.test.unlisted`             |    0.2 μs |            400 B |
+| `sub..example.com` (invalid)    |    0.1 μs |            192 B |
 
 The table shows the mean time and the allocated memory of one call of `Parse`. `IsValidDomain` and `TryParse` need about the same time and the same memory.
 
@@ -435,6 +435,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 | `sub.test.unlisted`                                    | `null`                                         | `DomainInfo` with the rule `*`, `IsValidDomain` is `false` |
 | `co.uk`, `essex.sch.uk` (public suffix)                | `FullyQualifiedDomainName` is `null`, `TopLevelDomain` is the name of the rule (`*.sch.uk`) | `FullyQualifiedDomainName` and `TopLevelDomain` are the input |
 | `example.com:80`, `example.com/path`, `user@example.com` | `DomainInfo` of `example.com`                | `null`                                                |
+| `mail.dkim1._domainkey.example.com` (a name that the `Uri` class rejects) | `ParseException`, a `DomainInfo` only with the `IdnMappingDomainNormalizer`. `IsValidDomain` is `false` | `DomainInfo`, `IsValidDomain` is `true` |
 | `example.com..`                                        | `DomainInfo` of `example.com`                  | `null`                                                |
 | A domain with more than 253 characters                 | `DomainInfo`                                   | `null`                                                |
 | `example。com`                                         | `DomainInfo` without values                    | `DomainInfo` of `example.com`                         |
@@ -445,13 +446,14 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 
 - `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
-- With the `IdnMappingDomainNormalizer`, `TryParse` and `IsValidDomain` no longer apply the host name rules of the `Uri` class. A domain like `mail.dkim1._domainkey.example.com` is now valid.
-- The `IdnMappingDomainNormalizer` gives `null` for an input with invalid characters (`exa mple.com`) or an url. In version 3 it returned such an input unchanged.
+- A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
+- `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
 - An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
 - The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
 ### API
 
+- The classes `UriDomainNormalizer` and `IdnMappingDomainNormalizer` were removed. The class `DomainNormalizer` replaces both and is the default of the `DomainParser`, remove the second argument of the constructor (`new DomainParser(ruleProvider)`). The interface `IDomainNormalizer` for own implementations is unchanged.
 - `DomainInfo` has only the constructor `DomainInfo(string, TldRule)`, it throws an exception for invalid arguments. The properties `FullyQualifiedDomainName`, `TopLevelDomain` and `TopLevelDomainRule` are no longer nullable.
 - `IDomainParser.TryParse` is also part of the interface for .NET Standard 2.0. Own implementations of the interface need this method.
 - `LoadFromUrlAsync` of the `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` was removed.
