@@ -17,6 +17,8 @@ namespace Nager.PublicSuffix.RuleProviders
     public abstract class BaseRuleProvider : IRuleProvider
     {
         private DomainDataStructure? _domainDataStructure;
+        private readonly SemaphoreSlim _buildLock = new SemaphoreSlim(1, 1);
+        private int _completedBuildCount;
 
         /// <inheritdoc/>
         public abstract Task BuildAsync(
@@ -98,6 +100,43 @@ namespace Nager.PublicSuffix.RuleProviders
             this._domainDataStructure = domainDataStructure;
 
             return true;
+        }
+
+        /// <summary>
+        /// Runs <paramref name="build"/>, two builds of the rule provider never run at the same time
+        /// </summary>
+        /// <remarks>
+        /// A call that has to wait for a running build returns without running <paramref name="build"/>
+        /// if <paramref name="useRulesOfRunningBuild"/> is <c>true</c> and the running build loads the rules,
+        /// they are not older than the rules this call would load. If the running build fails, <paramref name="build"/> runs.
+        /// </remarks>
+        /// <param name="build">Loads the rules</param>
+        /// <param name="useRulesOfRunningBuild">False if the call must load the rules itself, for example to bypass the cache</param>
+        /// <param name="cancellationToken">Cancels the wait for a running build and is passed to <paramref name="build"/> by the caller</param>
+        private protected async Task RunBuildAsync(
+            Func<Task> build,
+            bool useRulesOfRunningBuild,
+            CancellationToken cancellationToken)
+        {
+            var completedBuildCount = Volatile.Read(ref this._completedBuildCount);
+
+            await this._buildLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                //A build that ran while this call waited has loaded the rules
+                if (useRulesOfRunningBuild && Volatile.Read(ref this._completedBuildCount) != completedBuildCount)
+                {
+                    return;
+                }
+
+                await build().ConfigureAwait(false);
+
+                Interlocked.Increment(ref this._completedBuildCount);
+            }
+            finally
+            {
+                this._buildLock.Release();
+            }
         }
 
         /// <inheritdoc/>

@@ -74,9 +74,19 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
-        public override async Task BuildAsync(
+        /// <remarks>
+        /// Every call downloads the list. A call while another call downloads the list does not start a second download,
+        /// it waits and uses the rules of the running download. If the running download fails, the call downloads the list itself.
+        /// If the list cannot be loaded, the rules of a previous successful call are kept.
+        /// </remarks>
+        public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
+        {
+            return base.RunBuildAsync(() => this.DownloadAsync(cancellationToken), useRulesOfRunningBuild: true, cancellationToken);
+        }
+
+        private async Task DownloadAsync(CancellationToken cancellationToken)
         {
             this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
 
