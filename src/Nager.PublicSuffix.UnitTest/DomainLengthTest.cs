@@ -1,5 +1,4 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Collections.Generic;
@@ -17,11 +16,7 @@ namespace Nager.PublicSuffix.UnitTest
     {
         private const int MaximumDomainLength = 253;
 
-        private static IEnumerable<(string name, IDomainParser domainParser)> CreateDomainParsers()
-        {
-            yield return (nameof(UriDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer()));
-            yield return (nameof(IdnMappingDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer()));
-        }
+        private static readonly IDomainParser _domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider);
 
         /// <summary>
         /// Create a domain with the given length that ends with <c>.example.co.uk</c>, no label is longer than 63 characters
@@ -61,25 +56,22 @@ namespace Nager.PublicSuffix.UnitTest
         {
             var domain = CreateDomain(length);
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual("example.co.uk", domainInfo.RegistrableDomain, name);
-                Assert.AreEqual("co.uk", domainInfo.TopLevelDomain, name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual("example.co.uk", domainInfo.RegistrableDomain);
+            Assert.AreEqual("co.uk", domainInfo.TopLevelDomain);
 
-                Assert.IsTrue(domainParser.IsValidDomain(domain), name);
-                Assert.IsTrue(domainParser.TryParse(domain, out var tryParseDomainInfo), name);
-                Assert.AreEqual(domain, tryParseDomainInfo.FullyQualifiedDomainName, name);
+            Assert.IsTrue(_domainParser.IsValidDomain(domain));
+            Assert.IsTrue(_domainParser.TryParse(domain, out var tryParseDomainInfo));
+            Assert.AreEqual(domain, tryParseDomainInfo.FullyQualifiedDomainName);
 
-                //The trailing dot of a fully qualified domain name does not count
-                Assert.AreEqual(domain, domainParser.Parse($"{domain}.")?.FullyQualifiedDomainName, name);
-                Assert.IsTrue(domainParser.IsValidDomain($"{domain}."), name);
+            //The trailing dot of a fully qualified domain name does not count
+            Assert.AreEqual(domain, _domainParser.Parse($"{domain}.")?.FullyQualifiedDomainName);
+            Assert.IsTrue(_domainParser.IsValidDomain($"{domain}."));
 
-                Assert.AreEqual(domain, domainParser.Parse(domain.ToUpperInvariant())?.FullyQualifiedDomainName, name);
-            }
+            Assert.AreEqual(domain, _domainParser.Parse(domain.ToUpperInvariant())?.FullyQualifiedDomainName);
         }
 
         [TestMethod]
@@ -91,33 +83,28 @@ namespace Nager.PublicSuffix.UnitTest
         {
             var domain = CreateDomain(length);
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.IsNull(domainParser.Parse(domain), name);
-                Assert.IsFalse(domainParser.IsValidDomain(domain), name);
-                Assert.IsFalse(domainParser.TryParse(domain, out var domainInfo), name);
-                Assert.IsNull(domainInfo, name);
+            Assert.IsNull(_domainParser.Parse(domain));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out var domainInfo));
+            Assert.IsNull(domainInfo);
 
-                Assert.IsNull(domainParser.Parse($"{domain}."), name);
-                Assert.IsFalse(domainParser.IsValidDomain($"{domain}."), name);
-            }
+            Assert.IsNull(_domainParser.Parse($"{domain}."));
+            Assert.IsFalse(_domainParser.IsValidDomain($"{domain}."));
         }
 
         /// <summary>
         /// The limit applies to the host of an url, the url itself can be longer
         /// </summary>
         [TestMethod]
-        public void Parse_LongUrlWithUriNormalization_UsesHost()
+        public void Parse_LongUrl_UsesHost()
         {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-
             var domain = CreateDomain(MaximumDomainLength);
             var path = new string('a', 10000);
 
-            Assert.AreEqual("example.co.uk", domainParser.Parse($"https://www.example.co.uk/{path}?{path}")?.RegistrableDomain);
-            Assert.AreEqual(domain, domainParser.Parse($"https://{domain}/{path}")?.FullyQualifiedDomainName);
-            Assert.AreEqual(domain, domainParser.Parse($"https://{domain}./{path}")?.FullyQualifiedDomainName);
-            Assert.AreEqual(domain, domainParser.Parse(new Uri($"https://{domain}/{path}"))?.FullyQualifiedDomainName);
+            Assert.AreEqual("example.co.uk", _domainParser.Parse($"https://www.example.co.uk/{path}?{path}")?.RegistrableDomain);
+            Assert.AreEqual(domain, _domainParser.Parse($"https://{domain}/{path}")?.FullyQualifiedDomainName);
+            Assert.AreEqual(domain, _domainParser.Parse($"https://{domain}./{path}")?.FullyQualifiedDomainName);
+            Assert.AreEqual(domain, _domainParser.Parse(new Uri($"https://{domain}/{path}"))?.FullyQualifiedDomainName);
         }
 
         [TestMethod]
@@ -126,16 +113,14 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow(100000)]
         public void Parse_UrlWithHostLongerThanMaximumLength_ReturnsNull(int length)
         {
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-
             var url = $"https://{CreateDomain(length)}/path";
 
-            Assert.IsNull(domainParser.Parse(url));
+            Assert.IsNull(_domainParser.Parse(url));
 
             //The Uri class itself accepts a host of this length
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                Assert.IsNull(domainParser.Parse(uri));
+                Assert.IsNull(_domainParser.Parse(uri));
             }
         }
 
@@ -154,14 +139,11 @@ namespace Nager.PublicSuffix.UnitTest
             var domain = string.Join(".", Enumerable.Repeat(label, inputLength / (label.Length + 1))) + ".com";
             var longLabel = string.Concat(Enumerable.Repeat(label, inputLength / label.Length)) + ".com";
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
+            foreach (var input in new[] { domain, longLabel, $"https://{domain}/", $"https://{longLabel}/" })
             {
-                foreach (var input in new[] { domain, longLabel, $"https://{domain}/", $"https://{longLabel}/" })
-                {
-                    Assert.IsNull(domainParser.Parse(input), name);
-                    Assert.IsFalse(domainParser.IsValidDomain(input), name);
-                    Assert.IsFalse(domainParser.TryParse(input, out _), name);
-                }
+                Assert.IsNull(_domainParser.Parse(input));
+                Assert.IsFalse(_domainParser.IsValidDomain(input));
+                Assert.IsFalse(_domainParser.TryParse(input, out _));
             }
         }
     }

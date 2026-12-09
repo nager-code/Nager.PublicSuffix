@@ -1,5 +1,4 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
 using System.Collections.Generic;
@@ -11,17 +10,16 @@ namespace Nager.PublicSuffix.UnitTest.RealRules
     /// <summary>
     /// Tests of the <see cref="DomainParser"/> with the rules of the bundled Public Suffix List snapshot
     /// </summary>
-    public abstract class PublicSuffixTest
+    [TestClass]
+    public class PublicSuffixTest
     {
         private readonly DomainParser _domainParser;
 
-        protected PublicSuffixTest()
+        public PublicSuffixTest()
         {
             //The snapshot is parsed only once and shared, the parser itself is stateless
-            this._domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, this.CreateDomainNormalizer());
+            this._domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider);
         }
-
-        protected abstract IDomainNormalizer CreateDomainNormalizer();
 
         /// <summary>
         /// Every <c>checkPublicSuffix</c> line of the official test file

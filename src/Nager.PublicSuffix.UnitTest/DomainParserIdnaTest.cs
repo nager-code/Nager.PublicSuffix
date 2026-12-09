@@ -1,5 +1,4 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Nager.PublicSuffix.DomainNormalizers;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.Unicode;
 using Nager.PublicSuffix.UnitTest.Helpers;
@@ -16,32 +15,22 @@ namespace Nager.PublicSuffix.UnitTest
     [TestClass]
     public class DomainParserIdnaTest
     {
-        private static IEnumerable<(string name, IDomainParser domainParser)> CreateDomainParsers()
-        {
-            yield return (nameof(UriDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer()));
-            yield return (nameof(IdnMappingDomainNormalizer), new DomainParser(PublicSuffixListSnapshot.RuleProvider, new IdnMappingDomainNormalizer()));
-        }
+        private static readonly IDomainParser _domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider);
 
         private static void AssertIsNotADomain(string domain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.IsNull(domainParser.Parse(domain), name);
-                Assert.IsFalse(domainParser.IsValidDomain(domain), name);
-                Assert.IsFalse(domainParser.TryParse(domain, out var domainInfo), name);
-                Assert.IsNull(domainInfo, name);
+            Assert.IsNull(_domainParser.Parse(domain));
+            Assert.IsFalse(_domainParser.IsValidDomain(domain));
+            Assert.IsFalse(_domainParser.TryParse(domain, out var domainInfo));
+            Assert.IsNull(domainInfo);
 
-                //Of an url the host is checked in the same way
-                var urlDomainInfo = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer()).Parse($"https://{domain}/path");
-                Assert.IsNull(urlDomainInfo, "Url");
-            }
+            //Of an url the host is checked in the same way
+            var urlDomainInfo = _domainParser.Parse($"https://{domain}/path");
+            Assert.IsNull(urlDomainInfo, "Url");
 
             if (Uri.TryCreate($"https://{domain}/path", UriKind.Absolute, out var uri))
             {
-                foreach (var (name, domainParser) in CreateDomainParsers())
-                {
-                    Assert.IsNull(domainParser.Parse(uri), $"{name} Uri");
-                }
+                Assert.IsNull(_domainParser.Parse(uri), "Uri");
             }
         }
 
@@ -84,41 +73,34 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("\uFF58\uFF4E\uFF0D\uFF0Dmnchen-3ya.de", "xn--mnchen-3ya.de", "xn--mnchen-3ya.de", "de")]
         public void Parse_NotationOfTheSameDomain_ReturnsCanonicalForm(string domain, string expectedFullyQualifiedDomainName, string expectedRegistrableDomain, string expectedTopLevelDomain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain, name);
-                Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain, name);
-                Assert.IsTrue(domainParser.IsValidDomain(domain), name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.IsTrue(_domainParser.IsValidDomain(domain));
 
-                //The canonical form itself gives the same result
-                var canonicalDomainInfo = domainParser.Parse(expectedFullyQualifiedDomainName);
+            //The canonical form itself gives the same result
+            var canonicalDomainInfo = _domainParser.Parse(expectedFullyQualifiedDomainName);
 
-                Assert.IsNotNull(canonicalDomainInfo, name);
-                Assert.AreEqual(expectedFullyQualifiedDomainName, canonicalDomainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(expectedRegistrableDomain, canonicalDomainInfo.RegistrableDomain, name);
-                Assert.AreSame(domainInfo.TopLevelDomainRule, canonicalDomainInfo.TopLevelDomainRule, name);
-            }
+            Assert.IsNotNull(canonicalDomainInfo);
+            Assert.AreEqual(expectedFullyQualifiedDomainName, canonicalDomainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, canonicalDomainInfo.RegistrableDomain);
+            Assert.AreSame(domainInfo.TopLevelDomainRule, canonicalDomainInfo.TopLevelDomainRule);
 
             //An url and an uri are handled like the domain
-            var urlDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-            var urlDomainInfo = urlDomainParser.Parse($"https://{domain}/path?query");
+            var urlDomainInfo = _domainParser.Parse($"https://{domain}/path?query");
 
             Assert.IsNotNull(urlDomainInfo, "Url");
             Assert.AreEqual(expectedFullyQualifiedDomainName, urlDomainInfo.FullyQualifiedDomainName, "Url");
             Assert.AreEqual(expectedRegistrableDomain, urlDomainInfo.RegistrableDomain, "Url");
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var uriDomainInfo = domainParser.Parse(new Uri($"https://{domain}/path?query"));
+            var uriDomainInfo = _domainParser.Parse(new Uri($"https://{domain}/path?query"));
 
-                Assert.IsNotNull(uriDomainInfo, $"{name} Uri");
-                Assert.AreEqual(expectedRegistrableDomain, uriDomainInfo.RegistrableDomain, $"{name} Uri");
-                Assert.AreEqual(expectedTopLevelDomain, uriDomainInfo.TopLevelDomain, $"{name} Uri");
-            }
+            Assert.IsNotNull(uriDomainInfo, "Uri");
+            Assert.AreEqual(expectedRegistrableDomain, uriDomainInfo.RegistrableDomain, "Uri");
+            Assert.AreEqual(expectedTopLevelDomain, uriDomainInfo.TopLevelDomain, "Uri");
         }
 
         [TestMethod]
@@ -166,11 +148,8 @@ namespace Nager.PublicSuffix.UnitTest
         {
             foreach (var domain in new[] { "exa\uD800mple.com", "exa\uDC00mple.com", "example.com\uD83D", "\uDE00example.com", "exa\uDE00\uD83Dmple.com" })
             {
-                foreach (var (name, domainParser) in CreateDomainParsers())
-                {
-                    Assert.IsNull(domainParser.Parse(domain), name);
-                    Assert.IsFalse(domainParser.IsValidDomain(domain), name);
-                }
+                Assert.IsNull(_domainParser.Parse(domain));
+                Assert.IsFalse(_domainParser.IsValidDomain(domain));
             }
         }
 
@@ -198,18 +177,15 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("\u0915\u094D\u200C\u0937.com")]
         public void Parse_JoinerInItsContext_IsPartOfTheDomain(string domain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(domain, domainInfo.RegistrableDomain, name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(domain, domainInfo.RegistrableDomain);
 
-                //Without the joiner it is another domain
-                var domainWithoutJoiner = domain.Replace("\u200C", string.Empty).Replace("\u200D", string.Empty);
-                Assert.AreEqual(domainWithoutJoiner, domainParser.Parse(domainWithoutJoiner)?.RegistrableDomain, name);
-            }
+            //Without the joiner it is another domain
+            var domainWithoutJoiner = domain.Replace("\u200C", string.Empty).Replace("\u200D", string.Empty);
+            Assert.AreEqual(domainWithoutJoiner, _domainParser.Parse(domainWithoutJoiner)?.RegistrableDomain);
         }
 
         [TestMethod]
@@ -258,14 +234,11 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("123.a-.com", "a-.com")]
         public void Parse_TextDirectionIsClear_ReturnsDomainInfo(string domain, string expectedRegistrableDomain)
         {
-            foreach (var (name, domainParser) in CreateDomainParsers().Where(x => x.name == nameof(IdnMappingDomainNormalizer) || !domain.Contains('_')))
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName, name);
-                Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain, name);
-            }
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
         }
 
         [TestMethod]
@@ -334,19 +307,16 @@ namespace Nager.PublicSuffix.UnitTest
                 var encodedDomain = ReferencePunycodeEncoder.EncodeDomain(domain);
                 Assert.AreNotEqual(domain, encodedDomain);
 
-                foreach (var (name, domainParser) in CreateDomainParsers())
-                {
-                    var domainInfo = domainParser.Parse(domain);
-                    var encodedDomainInfo = domainParser.Parse(encodedDomain);
+                var domainInfo = _domainParser.Parse(domain);
+                var encodedDomainInfo = _domainParser.Parse(encodedDomain);
 
-                    Assert.IsNotNull(domainInfo, $"{name} {domain}");
-                    Assert.IsNotNull(encodedDomainInfo, $"{name} {encodedDomain}");
-                    Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName, name);
-                    Assert.AreEqual(encodedDomain, encodedDomainInfo.FullyQualifiedDomainName, name);
-                    Assert.AreSame(domainInfo.TopLevelDomainRule, encodedDomainInfo.TopLevelDomainRule, $"{name} {domain}");
-                    Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.RegistrableDomain), encodedDomainInfo.RegistrableDomain, $"{name} {domain}");
-                    Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.TopLevelDomain), encodedDomainInfo.TopLevelDomain, $"{name} {domain}");
-                }
+                Assert.IsNotNull(domainInfo, domain);
+                Assert.IsNotNull(encodedDomainInfo, encodedDomain);
+                Assert.AreEqual(domain, domainInfo.FullyQualifiedDomainName);
+                Assert.AreEqual(encodedDomain, encodedDomainInfo.FullyQualifiedDomainName);
+                Assert.AreSame(domainInfo.TopLevelDomainRule, encodedDomainInfo.TopLevelDomainRule, domain);
+                Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.RegistrableDomain), encodedDomainInfo.RegistrableDomain, domain);
+                Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.TopLevelDomain), encodedDomainInfo.TopLevelDomain, domain);
             }
         }
 
@@ -385,24 +355,21 @@ namespace Nager.PublicSuffix.UnitTest
                 var domain = $"a.b.{suffix}";
                 var encodedDomain = ReferencePunycodeEncoder.EncodeDomain(domain);
 
-                foreach (var (name, domainParser) in CreateDomainParsers())
+                var domainInfo = _domainParser.Parse(domain);
+                var encodedDomainInfo = _domainParser.Parse(encodedDomain);
+
+                if (domainInfo == null || encodedDomainInfo == null)
                 {
-                    var domainInfo = domainParser.Parse(domain);
-                    var encodedDomainInfo = domainParser.Parse(encodedDomain);
+                    failures.Add($"{domain} or {encodedDomain} is not a domain");
+                    continue;
+                }
 
-                    if (domainInfo == null || encodedDomainInfo == null)
-                    {
-                        failures.Add($"{name}: {domain} or {encodedDomain} is not a domain");
-                        continue;
-                    }
-
-                    if (!ReferenceEquals(domainInfo.TopLevelDomainRule, encodedDomainInfo.TopLevelDomainRule) ||
-                        domainInfo.FullyQualifiedDomainName != domain ||
-                        encodedDomainInfo.FullyQualifiedDomainName != encodedDomain ||
-                        !domainInfo.TopLevelDomain.EndsWith(suffix, StringComparison.Ordinal))
-                    {
-                        failures.Add($"{name}: {domain} gives {domainInfo.TopLevelDomain}, {encodedDomain} gives {encodedDomainInfo.TopLevelDomain}");
-                    }
+                if (!ReferenceEquals(domainInfo.TopLevelDomainRule, encodedDomainInfo.TopLevelDomainRule) ||
+                    domainInfo.FullyQualifiedDomainName != domain ||
+                    encodedDomainInfo.FullyQualifiedDomainName != encodedDomain ||
+                    !domainInfo.TopLevelDomain.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    failures.Add($"{domain} gives {domainInfo.TopLevelDomain}, {encodedDomain} gives {encodedDomainInfo.TopLevelDomain}");
                 }
             }
 
@@ -421,13 +388,8 @@ namespace Nager.PublicSuffix.UnitTest
         {
             //The Uri class normalizes the host of an url if the operating system provides the Unicode data (ICU).
             //A browser maps the characters first, the library reads the host from the text of the url and does the same on every system.
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.AreEqual(expectedRegistrableDomain, domainParser.Parse(domain)?.RegistrableDomain, name);
-                Assert.AreEqual(expectedRegistrableDomain, domainParser.Parse(new Uri($"https://{domain}/path"))?.RegistrableDomain, $"{name} Uri");
-            }
-
-            var urlDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
+            Assert.AreEqual(expectedRegistrableDomain, _domainParser.Parse(domain)?.RegistrableDomain);
+            Assert.AreEqual(expectedRegistrableDomain, _domainParser.Parse(new Uri($"https://{domain}/path"))?.RegistrableDomain, "Uri");
 
             foreach (var url in new[]
             {
@@ -444,7 +406,7 @@ namespace Nager.PublicSuffix.UnitTest
                 $"https://{domain}/ \t",
             })
             {
-                Assert.AreEqual(expectedRegistrableDomain, urlDomainParser.Parse(url)?.RegistrableDomain, UnicodeTestData.Describe(url));
+                Assert.AreEqual(expectedRegistrableDomain, _domainParser.Parse(url)?.RegistrableDomain, UnicodeTestData.Describe(url));
             }
         }
 
@@ -455,8 +417,6 @@ namespace Nager.PublicSuffix.UnitTest
             var failures = new List<string>();
             var testCount = 0;
             var validCount = 0;
-
-            var domainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
 
             foreach (var (lineNumber, columns) in UnicodeTestData.ReadLines("NormalizationTest.txt"))
             {
@@ -470,10 +430,10 @@ namespace Nager.PublicSuffix.UnitTest
                     testCount++;
 
                     var domain = $"a{UnicodeTestData.CodePointsToString(column)}b.com";
-                    var expected = domainParser.Parse(domain)?.FullyQualifiedDomainName;
+                    var expected = _domainParser.Parse(domain)?.FullyQualifiedDomainName;
 
-                    var urlResult = domainParser.Parse($"https://user@{domain}:443/path")?.FullyQualifiedDomainName;
-                    var uriResult = Uri.TryCreate($"https://{domain}/path", UriKind.Absolute, out var uri) ? domainParser.Parse(uri)?.FullyQualifiedDomainName : null;
+                    var urlResult = _domainParser.Parse($"https://user@{domain}:443/path")?.FullyQualifiedDomainName;
+                    var uriResult = Uri.TryCreate($"https://{domain}/path", UriKind.Absolute, out var uri) ? _domainParser.Parse(uri)?.FullyQualifiedDomainName : null;
 
                     if (urlResult != expected || uriResult != expected)
                     {
@@ -509,17 +469,12 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("https://2130706433/m\u00FCnchen")]
         public void Parse_UrlWithHostThatCannotBeRead_ReturnsNull(string url)
         {
-            var urlDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-
-            Assert.IsNull(urlDomainParser.Parse(url));
-            Assert.IsFalse(urlDomainParser.IsValidDomain(url));
+            Assert.IsNull(_domainParser.Parse(url));
+            Assert.IsFalse(_domainParser.IsValidDomain(url));
 
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                foreach (var (name, domainParser) in CreateDomainParsers())
-                {
-                    Assert.IsNull(domainParser.Parse(uri), name);
-                }
+                Assert.IsNull(_domainParser.Parse(uri));
             }
         }
 
@@ -531,32 +486,25 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("https://www.example.co.uk?m\u00FCnchen@example.com")]
         public void Parse_UrlWithCharacterOutsideOfAsciiBesideTheHost_ReturnsDomainInfo(string url)
         {
-            var urlDomainParser = new DomainParser(PublicSuffixListSnapshot.RuleProvider, new UriDomainNormalizer());
-            var domainInfo = urlDomainParser.Parse(url);
+            var domainInfo = _domainParser.Parse(url);
 
             Assert.IsNotNull(domainInfo);
             Assert.AreEqual("www.example.co.uk", domainInfo.FullyQualifiedDomainName);
             Assert.AreEqual("example.co.uk", domainInfo.RegistrableDomain);
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.AreEqual("example.co.uk", domainParser.Parse(new Uri(url))?.RegistrableDomain, name);
-            }
+            Assert.AreEqual("example.co.uk", _domainParser.Parse(new Uri(url))?.RegistrableDomain);
         }
 
         [TestMethod]
         public void Parse_UriWithoutAuthority_UsesHostOfUriClass()
         {
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                Assert.AreEqual("example.co.uk", domainParser.Parse(new Uri("mailto:user@www.example.co.uk"))?.RegistrableDomain, name);
-                Assert.AreEqual("m\u00FCnchen.de", domainParser.Parse(new Uri("mailto:user@www.M\u00DCNCHEN.de"))?.RegistrableDomain, name);
-                Assert.AreEqual("example.co.uk", domainParser.Parse(new Uri("mailto:m\u00FCller@www.example.co.uk"))?.RegistrableDomain, name);
+            Assert.AreEqual("example.co.uk", _domainParser.Parse(new Uri("mailto:user@www.example.co.uk"))?.RegistrableDomain);
+            Assert.AreEqual("m\u00FCnchen.de", _domainParser.Parse(new Uri("mailto:user@www.M\u00DCNCHEN.de"))?.RegistrableDomain);
+            Assert.AreEqual("example.co.uk", _domainParser.Parse(new Uri("mailto:m\u00FCller@www.example.co.uk"))?.RegistrableDomain);
 
-                //The position of the host is not known, the uri is only accepted if the Uri class had no reason to change the host
-                Assert.IsNull(domainParser.Parse(new Uri("mailto:user@www.mu\u0308nchen.de")), name);
-                Assert.IsNull(domainParser.Parse(new Uri("mailto:user@exa\u202Emple.com")), name);
-            }
+            //The position of the host is not known, the uri is only accepted if the Uri class had no reason to change the host
+            Assert.IsNull(_domainParser.Parse(new Uri("mailto:user@www.mu\u0308nchen.de")));
+            Assert.IsNull(_domainParser.Parse(new Uri("mailto:user@exa\u202Emple.com")));
         }
 
         [TestMethod]
@@ -569,17 +517,14 @@ namespace Nager.PublicSuffix.UnitTest
 
             Assert.IsLessThan(100, tooLongDomain.Length);
 
-            foreach (var (name, domainParser) in CreateDomainParsers())
-            {
-                var domainInfo = domainParser.Parse(domain);
+            var domainInfo = _domainParser.Parse(domain);
 
-                Assert.IsNotNull(domainInfo, name);
-                Assert.AreEqual(186, domainInfo.FullyQualifiedDomainName.Length, name);
-                Assert.IsTrue(domainInfo.FullyQualifiedDomainName.StartsWith("viiiviii", StringComparison.Ordinal), name);
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(186, domainInfo.FullyQualifiedDomainName.Length);
+            Assert.IsTrue(domainInfo.FullyQualifiedDomainName.StartsWith("viiiviii", StringComparison.Ordinal));
 
-                Assert.IsNull(domainParser.Parse(tooLongDomain), name);
-                Assert.IsFalse(domainParser.IsValidDomain(tooLongDomain), name);
-            }
+            Assert.IsNull(_domainParser.Parse(tooLongDomain));
+            Assert.IsFalse(_domainParser.IsValidDomain(tooLongDomain));
         }
     }
 }

@@ -120,7 +120,7 @@ It does not throw an exception for such an input, `TryParse` and `IsValidDomain`
 
 The input of `Parse(string)` must be a domain.
 A host with port or path (`example.com:80`, `example.com/path`) or an email address (`user@example.com`) is not a domain and gives `null`.
-For an url use `Parse(Uri)`, the default `UriDomainNormalizer` also accepts a string that starts with `http://` or `https://` and uses its host.
+For an url use `Parse(Uri)`, `Parse(string)` also accepts a string that starts with `http://` or `https://` and uses its host.
 
 A single trailing dot (`example.com.`) is removed.
 The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
@@ -173,4 +173,4 @@ The `Timeout` of the `HttpClient` applies to the complete download.
 
 ## More Information
 
-The [documentation on GitHub](https://github.com/nager/Nager.PublicSuffix#readme) describes the configuration, the domain normalizers, the integration in ASP.NET Core and the migration from version 3 to version 4.
+The [documentation on GitHub](https://github.com/nager/Nager.PublicSuffix#readme) describes the configuration, the domain normalizer, the integration in ASP.NET Core and the migration from version 3 to version 4.

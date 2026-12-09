@@ -1,5 +1,6 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleProviders;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -9,11 +10,12 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
     /// <summary>
     /// Tests of the <see cref="IDomainParser"/> with a small rule set that contains every rule type
     /// </summary>
-    public abstract class DomainParserTest
+    [TestClass]
+    public class DomainParserTest
     {
         private readonly IDomainParser _domainParser;
 
-        protected DomainParserTest()
+        public DomainParserTest()
         {
             var rules = new List<TldRule>
             {
@@ -31,7 +33,12 @@ namespace Nager.PublicSuffix.UnitTest.DemoRules
             this._domainParser = this.GetDomainParser(rules);
         }
 
-        protected abstract IDomainParser GetDomainParser(List<TldRule> rules);
+        private IDomainParser GetDomainParser(List<TldRule> rules)
+        {
+            var ruleProvider = new StaticRuleProvider(rules);
+
+            return new DomainParser(ruleProvider);
+        }
 
         [TestMethod]
         //Normal rules
