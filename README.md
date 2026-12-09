@@ -196,6 +196,14 @@ The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete 
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 ```
 
+The data is checked against the following limits, a response that is not a public suffix list (for example of a misconfigured mirror) cannot use all the memory or fill the cache. Data that exceeds a limit fails with a `RuleLoadException`, the cache keeps its content.
+
+| Limit                                                                     | Value                                               |
+| ------------------------------------------------------------------------- | --------------------------------------------------- |
+| Size of a download (`SimpleHttpRuleProvider`, `CachedHttpRuleProvider`)   | 16 MiB, the list has about 350 KB                   |
+| Length of a line, a comment included                                      | 16,384 characters, the longest line has 155         |
+| Length of a rule                                                          | 253 characters (the maximum length of a domain)     |
+
 ## Parse a Domain
 
 | Method          | Result                                                                                           |
@@ -418,6 +426,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
+| A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, `new TldRule(...)` throws a `FormatException` for such a rule |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |

@@ -207,11 +207,15 @@ namespace Nager.PublicSuffix.UnitTest
             AssertRulesAreEqual(PublicSuffixListSnapshot.Rules, tldRules);
         }
 
+        //A rule with the maximum length of 253 characters
+        private static readonly string LongRule = $"{new string('a', 63)}.{new string('b', 63)}.{new string('c', 63)}.{new string('d', 61)}";
+
         [TestMethod]
         public async Task ParseRulesAsync_LineLongerThanBuffer_IsParsed()
         {
-            var longComment = "// " + new string('x', 20000);
-            var longRule = new string('a', 10000) + ".com";
+            //The comment is longer than the buffer of the parser, the rule after it is split between two reads
+            var longComment = "// " + new string('x', 10000);
+            var longRule = LongRule;
             var data = $"com\n{longComment}\n{longRule}\nuk";
 
             var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
@@ -222,6 +226,160 @@ namespace Nager.PublicSuffix.UnitTest
 
             Assert.AreEqual(3, ruleCount);
             CollectionAssert.AreEqual(new[] { "com", longRule, "uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        /// <summary>
+        /// Creates data with a comment line of the given length between two rules
+        /// </summary>
+        private static string CreateDataWithLongLine(int lineLength)
+        {
+            return $"com\n// {new string('x', lineLength - 3)}\nuk";
+        }
+
+        [TestMethod]
+        public void ParseRules_LineWithMaximumLength_IsParsed()
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            CollectionAssert.AreEqual(new[] { "com", "uk" }, ruleParser.ParseRules(data).Select(tldRule => tldRule.Name).ToArray());
+            CollectionAssert.AreEqual(new[] { "com", "uk" }, ruleParser.ParseRules(data.Split('\n')).Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        //The limit applies to every source of the data, the result does not depend on it
+        [TestMethod]
+        public void ParseRules_LineLongerThanMaximum_ThrowsFormatException()
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength + 1);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var exception = Assert.ThrowsExactly<FormatException>(() => ruleParser.ParseRules(data).ToList());
+            Assert.AreEqual($"Line is longer than {TldRuleParser.MaximumLineLength} characters", exception.Message);
+
+            Assert.ThrowsExactly<FormatException>(() => ruleParser.ParseRules(data.Split('\n')).ToList());
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(7)]
+        [DataRow(4096)]
+        [DataRow(100000)]
+        public async Task ParseRulesAsync_LineWithMaximumLength_IsParsed(int chunkSize)
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            var tldRules = new List<TldRule>();
+            using var reader = new ChunkedStringReader(data, chunkSize);
+            await ruleParser.ParseRulesAsync(reader, tldRules.Add);
+
+            CollectionAssert.AreEqual(new[] { "com", "uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(7)]
+        [DataRow(4096)]
+        [DataRow(100000)]
+        public async Task ParseRulesAsync_LineLongerThanMaximum_ThrowsFormatException(int chunkSize)
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength + 1);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            using var reader = new ChunkedStringReader(data, chunkSize);
+            var exception = await Assert.ThrowsExactlyAsync<FormatException>(() => ruleParser.ParseRulesAsync(reader, _ => { }));
+
+            Assert.AreEqual($"Line is longer than {TldRuleParser.MaximumLineLength} characters", exception.Message);
+        }
+
+        /// <summary>
+        /// Data without line breaks (not a public suffix list) must not be buffered completely, the parser fails before it has read much of it
+        /// </summary>
+        [TestMethod]
+        public async Task ParseRulesAsync_DataWithoutLineBreak_FailsWithoutReadingAllData()
+        {
+            var stream = new GeneratedStream("com\n"u8.ToArray(), "x"u8.ToArray(), length: 8 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+
+            var ruleParser = new TldRuleParser(TldRuleDivisionFilter.All);
+
+            await Assert.ThrowsExactlyAsync<FormatException>(() => ruleParser.ParseRulesAsync(reader, _ => { }));
+            Assert.IsLessThan(4L * TldRuleParser.MaximumLineLength, stream.BytesRead);
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(7)]
+        [DataRow(4096)]
+        [DataRow(100000)]
+        public void StreamParser_LineWithMaximumLength_IsParsed(int chunkSize)
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength);
+
+            var tldRules = new List<TldRule>();
+            using var streamParser = new TldRuleStreamParser(TldRuleDivisionFilter.All, tldRules.Add);
+
+            for (var position = 0; position < data.Length; position += chunkSize)
+            {
+                streamParser.Append(data.AsSpan(position, Math.Min(chunkSize, data.Length - position)));
+            }
+
+            streamParser.Complete();
+
+            CollectionAssert.AreEqual(new[] { "com", "uk" }, tldRules.Select(tldRule => tldRule.Name).ToArray());
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(7)]
+        [DataRow(4096)]
+        [DataRow(100000)]
+        public void StreamParser_LineLongerThanMaximum_ThrowsFormatException(int chunkSize)
+        {
+            var data = CreateDataWithLongLine(TldRuleParser.MaximumLineLength + 1);
+
+            using var streamParser = new TldRuleStreamParser(TldRuleDivisionFilter.All, _ => { });
+
+            var exception = Assert.ThrowsExactly<FormatException>(() =>
+            {
+                for (var position = 0; position < data.Length; position += chunkSize)
+                {
+                    streamParser.Append(data.AsSpan(position, Math.Min(chunkSize, data.Length - position)));
+                }
+
+                streamParser.Complete();
+            });
+
+            Assert.AreEqual($"Line is longer than {TldRuleParser.MaximumLineLength} characters", exception.Message);
+        }
+
+        /// <summary>
+        /// The stream parser stops buffering a line without line break as soon as it is longer than the maximum
+        /// </summary>
+        [TestMethod]
+        public void StreamParser_DataWithoutLineBreak_FailsWithoutBufferingAllData()
+        {
+            const int chunkSize = 1000;
+            var chunk = new string('x', chunkSize);
+
+            using var streamParser = new TldRuleStreamParser(TldRuleDivisionFilter.All, _ => { });
+
+            var appendedLength = 0;
+            Assert.ThrowsExactly<FormatException>(() =>
+            {
+                //8 MB of data without line break
+                for (var i = 0; i < 8000; i++)
+                {
+                    streamParser.Append(chunk.AsSpan());
+                    appendedLength += chunkSize;
+                }
+            });
+
+            Assert.IsLessThanOrEqualTo(TldRuleParser.MaximumLineLength, appendedLength);
         }
 
         [TestMethod]

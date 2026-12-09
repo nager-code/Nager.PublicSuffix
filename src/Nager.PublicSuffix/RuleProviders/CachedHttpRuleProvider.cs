@@ -233,10 +233,12 @@ namespace Nager.PublicSuffix.RuleProviders
                     return;
                 }
 
+                //The content is read with the reader of the streaming path, the size of the download is limited
+                using var contentReader = await response.Content.CreateReaderAsync().ConfigureAwait(false);
 #if NET
-                var ruleData = await response.Content.ReadAsStringAsync(downloadTimeout.Token).ConfigureAwait(false);
+                var ruleData = await contentReader.ReadToEndAsync(downloadTimeout.Token).ConfigureAwait(false);
 #else
-                var ruleData = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var ruleData = await contentReader.ReadToEndAsync().ConfigureAwait(false);
 #endif
 
                 //Validate the data before it is stored in the cache

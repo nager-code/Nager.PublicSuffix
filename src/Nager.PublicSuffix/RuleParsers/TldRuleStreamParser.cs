@@ -7,6 +7,10 @@ namespace Nager.PublicSuffix.RuleParsers
     /// <summary>
     /// Parses public suffix list data that is pushed in chunks of any size, only an incomplete line is buffered
     /// </summary>
+    /// <remarks>
+    /// An incomplete line is only buffered up to <see cref="TldRuleParser.MaximumLineLength"/> characters,
+    /// data without line breaks does not use more memory.
+    /// </remarks>
     internal sealed class TldRuleStreamParser : IDisposable
     {
         private readonly TldRuleParser _ruleParser;
@@ -34,7 +38,7 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <summary>
         /// Parse the next chunk of the data
         /// </summary>
-        /// <exception cref="FormatException">The data contains an invalid rule</exception>
+        /// <exception cref="FormatException">The data contains an invalid rule or a line that is longer than the maximum</exception>
         public void Append(ReadOnlySpan<char> data)
         {
             if (this._bufferedLength > 0)
@@ -43,8 +47,14 @@ namespace Nager.PublicSuffix.RuleParsers
                 var lineEnd = data.IndexOfAny('\n', '\r');
                 if (lineEnd < 0)
                 {
-                    this.Buffer(data);
+                    this.BufferIncompleteLine(data);
                     return;
+                }
+
+                //The line is checked before it is buffered, the line break is not part of the line
+                if (this._bufferedLength + lineEnd > TldRuleParser.MaximumLineLength)
+                {
+                    throw TldRuleParser.CreateLineTooLongException();
                 }
 
                 this.Buffer(data.Slice(0, lineEnd + 1));
@@ -55,7 +65,7 @@ namespace Nager.PublicSuffix.RuleParsers
             }
 
             var consumedLength = this._ruleParser.ParseCompleteLines(data, this._ruleHandler, ref this._activeDivision, ref this._ruleCount);
-            this.Buffer(data.Slice(consumedLength));
+            this.BufferIncompleteLine(data.Slice(consumedLength));
         }
 
         /// <summary>
@@ -83,6 +93,19 @@ namespace Nager.PublicSuffix.RuleParsers
 
             this._disposed = true;
             ArrayPool<char>.Shared.Return(this._buffer);
+        }
+
+        /// <summary>
+        /// Buffer the begin of a line without line break, the buffer only grows up to the maximum length of a line
+        /// </summary>
+        private void BufferIncompleteLine(ReadOnlySpan<char> data)
+        {
+            if (this._bufferedLength + data.Length > TldRuleParser.MaximumLineLength)
+            {
+                throw TldRuleParser.CreateLineTooLongException();
+            }
+
+            this.Buffer(data);
         }
 
         private void Buffer(ReadOnlySpan<char> data)
