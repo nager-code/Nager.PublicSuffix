@@ -458,4 +458,4 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - `IDomainParser.TryParse` is also part of the interface for .NET Standard 2.0. Own implementations of the interface need this method.
 - `LoadFromUrlAsync` of the `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` was removed.
 - The protected field `_domainDataStructure` of the `BaseRuleProvider` was removed. Own rule providers use `SetDomainDataStructure` or `CreateDomainDataStructure`.
-- `TldRule` rejects a rule with whitespace or other invalid characters with a `FormatException`. `Equals` compares the name and the type of the rule.
+- `TldRule` rejects a rule with whitespace or other invalid characters with a `FormatException`, also an exception rule with only one label (`!com`) or with a wildcard (`!*.foo`). `Equals` compares the name and the type of the rule.

@@ -34,11 +34,15 @@ namespace Nager.PublicSuffix.Models
         /// <remarks>
         /// A wildcard is only valid as the complete left-most label (<c>*.foo</c>),
         /// <c>bar.*.foo</c>, <c>*.*.foo</c> and <c>*bar.foo</c> are not valid rules of the Public Suffix List.
+        /// An exception rule excepts a domain from a wildcard rule (<c>!www.ck</c> for <c>*.ck</c>), it has at least two labels and no wildcard.
         /// </remarks>
         /// <param name="ruleData"></param>
         /// <param name="division"></param>
         /// <exception cref="ArgumentException">The rule is empty</exception>
-        /// <exception cref="FormatException">The rule contains an empty label, an invalid character or a wildcard that is not valid</exception>
+        /// <exception cref="FormatException">
+        /// The rule contains an empty label, an invalid character or a wildcard that is not valid,
+        /// or it is an exception rule with only one label or with a wildcard
+        /// </exception>
         public TldRule(string ruleData, TldRuleDivision division = TldRuleDivision.Unknown)
         {
             if (string.IsNullOrEmpty(ruleData))
@@ -48,23 +52,32 @@ namespace Nager.PublicSuffix.Models
 
             this.Division = division;
 
+            //The exception marker is not part of the left-most label, "!" and "!.com" have an empty label
+            var isExceptionRule = ruleData[0] == '!';
+
             var labelCount = 0;
-            var labelStart = 0;
-            for (var i = 0; i <= ruleData.Length; i++)
+            var labelStart = isExceptionRule ? 1 : 0;
+            for (var i = labelStart; i <= ruleData.Length; i++)
             {
                 if (i < ruleData.Length && ruleData[i] != '.')
                 {
                     continue;
                 }
 
-                ValidateLabel(ruleData, labelStart, i, isLeftMostLabel: labelCount == 0);
+                ValidateLabel(ruleData, labelStart, i, isLeftMostLabel: labelCount == 0, isExceptionRule);
 
                 labelCount++;
                 labelStart = i + 1;
             }
 
-            if (ruleData[0] == '!')
+            if (isExceptionRule)
             {
+                //The public suffix of an exception rule is the rule without its left-most label, it must not be empty
+                if (labelCount < 2)
+                {
+                    throw new FormatException("Exception rule requires at least two labels");
+                }
+
                 this.Type = TldRuleType.WildcardException;
                 this.Name = ruleData.Substring(1).ToLowerInvariant();
                 this.LabelCount = labelCount - 1; //Left-most label is removed for Wildcard Exceptions
@@ -87,7 +100,7 @@ namespace Nager.PublicSuffix.Models
         /// Validates the label between <paramref name="start"/> (inclusive) and <paramref name="end"/> (exclusive)
         /// without allocating a string for it
         /// </summary>
-        private static void ValidateLabel(string ruleData, int start, int end, bool isLeftMostLabel)
+        private static void ValidateLabel(string ruleData, int start, int end, bool isLeftMostLabel, bool isExceptionRule)
         {
             //A label that consists only of whitespace is empty, every other whitespace is an invalid character
             var isEmpty = true;
@@ -117,12 +130,6 @@ namespace Nager.PublicSuffix.Models
                     continue;
                 }
 
-                //The exception marker is only valid as first character of the rule
-                if (character == '!' && i == 0)
-                {
-                    continue;
-                }
-
                 //Characters like < or { show that the data is not a Public Suffix List, for example a html page
                 if (!character.IsValidLabelCharacter())
                 {
@@ -144,6 +151,12 @@ namespace Nager.PublicSuffix.Models
             if (!isLeftMostLabel)
             {
                 throw new FormatException("Wildcard is only allowed as left-most label");
+            }
+
+            //An exception rule names the domain that is excepted from a wildcard rule
+            if (isExceptionRule)
+            {
+                throw new FormatException("Exception rule must not contain a wildcard");
             }
         }
 
