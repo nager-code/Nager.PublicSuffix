@@ -109,6 +109,8 @@ await ruleProvider.BuildAsync();
 var domainParser = new DomainParser(ruleProvider);
 ```
 
+A file without a rule is not valid, like an empty download: an empty file, a file with only comments or a file whose rules are all removed by the `TldRuleDivisionFilter` fails with a `RuleLoadException`.
+
 ### Use Your Own Rules
 
 The rules of the `StaticRuleProvider` are available immediately, a call of `BuildAsync` is not required.
@@ -421,6 +423,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
+| File of the `LocalFileRuleProvider` without a rule | No rule is loaded, every domain is invalid without a message | `RuleLoadException`                                   |
 | Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the local application data of the user |
 
 Replace the check of the return value with a `try`/`catch`, see [Handle a Failure on Loading the Rules](#handle-a-failure-on-loading-the-rules).
