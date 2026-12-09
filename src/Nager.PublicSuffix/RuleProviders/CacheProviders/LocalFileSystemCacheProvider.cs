@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Buffers;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 #if !NET
 using Nager.PublicSuffix.Polyfills;
-using System.Runtime.InteropServices;
 #endif
 
 namespace Nager.PublicSuffix.RuleProviders.CacheProviders
@@ -16,6 +16,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
     public class LocalFileSystemCacheProvider : IStreamingCacheProvider
     {
         private const int BufferSize = 4096;
+        private const int MaximumReplaceAttempts = 10;
         private const string DefaultDirectoryName = "Nager.PublicSuffix";
 
         //The clock of a file server can differ from the local clock
@@ -208,11 +209,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                     ArrayPool<char>.Shared.Return(buffer);
                 }
 
-#if NET
-                File.Move(temporaryFilePath, this._cacheFilePath, overwrite: true);
-#else
-                ReplaceCacheFile(temporaryFilePath, this._cacheFilePath);
-#endif
+                await ReplaceCacheFileAsync(temporaryFilePath, this._cacheFilePath, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -227,6 +224,53 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Replaces the cache file with the temporary file
+        /// </summary>
+        /// <remarks>
+        /// On Windows the replacement fails while another process replaces the cache file at the same time
+        /// (another instance of the application) or has opened it without <see cref="FileShare.Delete"/> (a virus scanner),
+        /// the replacement is repeated a few times. On Linux and macOS the rename does not fail for this reason.
+        /// </remarks>
+        private static async Task ReplaceCacheFileAsync(
+            string temporaryFilePath,
+            string cacheFilePath,
+            CancellationToken cancellationToken)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+#if NET
+                    File.Move(temporaryFilePath, cacheFilePath, overwrite: true);
+#else
+                    ReplaceCacheFile(temporaryFilePath, cacheFilePath);
+#endif
+                    return;
+                }
+                catch (Exception exception) when (attempt < MaximumReplaceAttempts && IsTemporaryReplaceFailure(exception))
+                {
+                    await Task.Delay(attempt * 10, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private static bool IsTemporaryReplaceFailure(Exception exception)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return false;
+            }
+
+            //A missing temporary file or directory does not appear by waiting
+            if (exception is FileNotFoundException || exception is DirectoryNotFoundException)
+            {
+                return false;
+            }
+
+            return exception is UnauthorizedAccessException || exception is IOException;
         }
 
 #if !NET
@@ -263,6 +307,26 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 //File.Replace follows a symbolic link at the path of the cache file, a link without target is removed and its target is not created
                 File.Delete(cacheFilePath);
                 File.Move(temporaryFilePath, cacheFilePath);
+            }
+            catch (IOException) when (File.Exists(temporaryFilePath) && IsSymbolicLink(cacheFilePath))
+            {
+                //On Windows File.Replace does not support a symbolic link at the path of the cache file (ERROR_SYMLINK_NOT_SUPPORTED),
+                //the link is removed and its target is not overwritten
+                File.Delete(cacheFilePath);
+                File.Move(temporaryFilePath, cacheFilePath);
+            }
+        }
+
+        private static bool IsSymbolicLink(string path)
+        {
+            try
+            {
+                //The attributes are those of the link itself and not of its target
+                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                return false;
             }
         }
 #endif
