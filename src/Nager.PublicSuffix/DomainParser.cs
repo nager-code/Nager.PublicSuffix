@@ -76,13 +76,18 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            var parts = this._domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(fullyQualifiedDomainName, out string? partlyNormalizedDomain);
-            if (parts == null)
+            if (!this._domainNormalizer.TryNormalize(fullyQualifiedDomainName, out var normalizedDomain, out var labels))
             {
                 return null;
             }
 
-            return this.GetDomainFromParts(partlyNormalizedDomain, parts);
+            // An own domain normalizer can return true without a result
+            if (normalizedDomain == null || labels == null)
+            {
+                return null;
+            }
+
+            return this.GetDomainFromParts(normalizedDomain, labels);
         }
 
         /// <inheritdoc/>

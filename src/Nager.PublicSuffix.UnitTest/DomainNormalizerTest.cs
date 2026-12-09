@@ -1,6 +1,9 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.DomainNormalizers;
+using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleProviders;
 using System;
+using System.Collections.Generic;
 
 namespace Nager.PublicSuffix.UnitTest
 {
@@ -15,33 +18,35 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("HTTPS://Microsoft.com")]
         [DataRow("HTTPS://MICROSOFT.COM")]
         [TestMethod]
-        public void DomainNormalizer_Domain_ReturnsParts(string domain)
+        public void DomainNormalizer_Domain_ReturnsLabels(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            var expectedDomainParts = new[] { "com", "microsoft" };
-            var expectedPartlyNormalizedDomain = "microsoft.com";
+            var expectedLabels = new[] { "com", "microsoft" };
+            var expectedNormalizedDomain = "microsoft.com";
 
-            Assert.AreEqual(expectedPartlyNormalizedDomain, partlyNormalizedDomain);
-            CollectionAssert.AreEqual(expectedDomainParts, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual(expectedNormalizedDomain, normalizedDomain);
+            CollectionAssert.AreEqual(expectedLabels, labels);
         }
 
-        //The parts are always in unicode notation, the partly normalized domain keeps the notation of the input
+        //The labels are always in unicode notation, the normalized domain keeps the notation of the input
         [DataRow("xn--frisr-mua.com", "xn--frisr-mua.com")]
         [DataRow("XN--frisr-mua.com", "xn--frisr-mua.com")]
         [DataRow("frisör.com", "frisör.com")]
         [DataRow("FRISÖR.com", "frisör.com")]
         [TestMethod]
-        public void DomainNormalizer_InternationalizedDomainName(string domain, string expectedPartlyNormalizedDomain)
+        public void DomainNormalizer_InternationalizedDomainName(string domain, string expectedNormalizedDomain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            var expectedDomainParts = new[] { "com", "frisör" };
+            var expectedLabels = new[] { "com", "frisör" };
 
-            Assert.AreEqual(expectedPartlyNormalizedDomain, partlyNormalizedDomain);
-            CollectionAssert.AreEqual(expectedDomainParts, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual(expectedNormalizedDomain, normalizedDomain);
+            CollectionAssert.AreEqual(expectedLabels, labels);
         }
 
         [DataRow(null)]
@@ -53,10 +58,11 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_NoDomain_ReturnsNull(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.IsNull(domainParts);
-            Assert.IsNull(partlyNormalizedDomain);
+            Assert.IsFalse(isValid);
+            Assert.IsNull(normalizedDomain);
+            Assert.IsNull(labels);
         }
 
         //Without the scheme http or https the input must be a domain, a host with port or path is not split into labels
@@ -87,10 +93,11 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_InvalidCharacter_ReturnsNull(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.IsNull(domainParts);
-            Assert.IsNull(partlyNormalizedDomain);
+            Assert.IsFalse(isValid);
+            Assert.IsNull(normalizedDomain);
+            Assert.IsNull(labels);
         }
 
         [TestMethod]
@@ -100,10 +107,11 @@ namespace Nager.PublicSuffix.UnitTest
 
             foreach (var domain in new[] { "micro\ud83dsoft.com", "micro\ude00soft.com", "micro\ude00\ud83dsoft.com", "microsoft.com\ud83d" })
             {
-                var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+                var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-                Assert.IsNull(domainParts);
-                Assert.IsNull(partlyNormalizedDomain);
+                Assert.IsFalse(isValid);
+                Assert.IsNull(normalizedDomain);
+                Assert.IsNull(labels);
             }
         }
 
@@ -121,10 +129,11 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_UrlWithScheme_UsesHost(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.AreEqual("microsoft.com", partlyNormalizedDomain);
-            CollectionAssert.AreEqual(new[] { "com", "microsoft" }, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual("microsoft.com", normalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft" }, labels);
         }
 
         //The host of an url is checked like a domain
@@ -135,10 +144,11 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_UrlWithInvalidHost_ReturnsNull(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.IsNull(domainParts);
-            Assert.IsNull(partlyNormalizedDomain);
+            Assert.IsFalse(isValid);
+            Assert.IsNull(normalizedDomain);
+            Assert.IsNull(labels);
         }
 
         //Underscores and hyphens are part of a label (_dmarc), also characters outside of ASCII
@@ -149,31 +159,33 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("食狮.microsoft.com", "食狮")]
         [DataRow("\ud83d\ude00.microsoft.com", "\ud83d\ude00")]
         [TestMethod]
-        public void DomainNormalizer_ValidLabelCharacter_ReturnsParts(string domain, string expectedLabel)
+        public void DomainNormalizer_ValidLabelCharacter_ReturnsLabels(string domain, string expectedLabel)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.AreEqual(domain, partlyNormalizedDomain);
-            CollectionAssert.AreEqual(new[] { "com", "microsoft", expectedLabel }, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual(domain, normalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft", expectedLabel }, labels);
         }
 
         //A domain is not checked with the host name rules of the Uri class, they depend on the position of an underscore or a hyphen
         [DataRow("mail.dkim1._domainkey.microsoft.com", new[] { "com", "microsoft", "_domainkey", "dkim1", "mail" })]
         [DataRow("double.sub.-microsoft.com", new[] { "com", "-microsoft", "sub", "double" })]
         [TestMethod]
-        public void DomainNormalizer_DomainThatTheUriClassRejects_ReturnsParts(string domain, string[] expectedDomainParts)
+        public void DomainNormalizer_DomainThatTheUriClassRejects_ReturnsLabels(string domain, string[] expectedLabels)
         {
             Assert.IsFalse(Uri.TryCreate($"https://{domain}", UriKind.Absolute, out _));
 
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.AreEqual(domain, partlyNormalizedDomain);
-            CollectionAssert.AreEqual(expectedDomainParts, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual(domain, normalizedDomain);
+            CollectionAssert.AreEqual(expectedLabels, labels);
 
             //The Uri class decides where the host of an url is, an url that it does not accept is invalid
-            Assert.IsNull(domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts($"https://{domain}/path", out _));
+            Assert.IsFalse(domainNormalizer.TryNormalize($"https://{domain}/path", out _, out _));
         }
 
         //The label separators of IDNA (。 ． ｡) are handled like a full stop
@@ -187,10 +199,11 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_UnicodeLabelSeparator_IsHandledLikeFullStop(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.AreEqual("microsoft.com", partlyNormalizedDomain);
-            CollectionAssert.AreEqual(new[] { "com", "microsoft" }, domainParts);
+            Assert.IsTrue(isValid);
+            Assert.AreEqual("microsoft.com", normalizedDomain);
+            CollectionAssert.AreEqual(new[] { "com", "microsoft" }, labels);
         }
 
         [DataRow("\u3002")]
@@ -200,10 +213,84 @@ namespace Nager.PublicSuffix.UnitTest
         public void DomainNormalizer_OnlyUnicodeLabelSeparators_ReturnsNull(string domain)
         {
             var domainNormalizer = new DomainNormalizer();
-            var domainParts = domainNormalizer.PartlyNormalizeDomainAndExtractFullyNormalizedParts(domain, out var partlyNormalizedDomain);
+            var isValid = domainNormalizer.TryNormalize(domain, out var normalizedDomain, out var labels);
 
-            Assert.IsNull(domainParts);
-            Assert.IsNull(partlyNormalizedDomain);
+            Assert.IsFalse(isValid);
+            Assert.IsNull(normalizedDomain);
+            Assert.IsNull(labels);
+        }
+
+        /// <summary>
+        /// An own domain normalizer that returns the same result for every input
+        /// </summary>
+        private sealed class FixedDomainNormalizer : IDomainNormalizer
+        {
+            private readonly bool _isValid;
+            private readonly string _normalizedDomain;
+            private readonly List<string> _labels;
+
+            public FixedDomainNormalizer(bool isValid, string normalizedDomain, List<string> labels)
+            {
+                this._isValid = isValid;
+                this._normalizedDomain = normalizedDomain;
+                this._labels = labels;
+            }
+
+            public bool TryNormalize(string domain, out string normalizedDomain, out List<string> labels)
+            {
+                normalizedDomain = this._normalizedDomain;
+                labels = this._labels;
+
+                return this._isValid;
+            }
+        }
+
+        private static DomainParser CreateDomainParser(IDomainNormalizer domainNormalizer)
+        {
+            var ruleProvider = new StaticRuleProvider(new List<TldRule> { new TldRule("uk"), new TldRule("co.uk") });
+
+            return new DomainParser(ruleProvider, domainNormalizer);
+        }
+
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizer_IsUsedForParse()
+        {
+            var domainNormalizer = new FixedDomainNormalizer(true, "www.example.co.uk", new List<string> { "uk", "co", "example", "www" });
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            var domainInfo = domainParser.Parse("input");
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual("www.example.co.uk", domainInfo.FullyQualifiedDomainName);
+            Assert.AreEqual("example.co.uk", domainInfo.RegistrableDomain);
+            Assert.AreEqual("co.uk", domainInfo.TopLevelDomain);
+            Assert.IsTrue(domainParser.IsValidDomain("input"));
+        }
+
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerReturnsFalse_ReturnsNull()
+        {
+            var domainNormalizer = new FixedDomainNormalizer(false, null, null);
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            Assert.IsNull(domainParser.Parse("www.example.co.uk"));
+            Assert.IsFalse(domainParser.IsValidDomain("www.example.co.uk"));
+            Assert.IsFalse(domainParser.TryParse("www.example.co.uk", out var domainInfo));
+            Assert.IsNull(domainInfo);
+        }
+
+        //An own domain normalizer that returns true without a result must not cause an exception
+        [DataRow(null, true)]
+        [DataRow("www.example.co.uk", false)]
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerReturnsTrueWithoutResult_ReturnsNull(string normalizedDomain, bool withLabels)
+        {
+            var labels = withLabels ? new List<string> { "uk", "co", "example", "www" } : null;
+            var domainNormalizer = new FixedDomainNormalizer(true, normalizedDomain, labels);
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            Assert.IsNull(domainParser.Parse("www.example.co.uk"));
+            Assert.IsFalse(domainParser.IsValidDomain("www.example.co.uk"));
         }
     }
 }

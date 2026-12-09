@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Nager.PublicSuffix.DomainNormalizers
 {
@@ -25,15 +26,17 @@ namespace Nager.PublicSuffix.DomainNormalizers
     public class DomainNormalizer : IDomainNormalizer
     {
         /// <inheritdoc/>
-        public List<string>? PartlyNormalizeDomainAndExtractFullyNormalizedParts(
+        public bool TryNormalize(
             string domain,
-            out string? partlyNormalizedDomain)
+            [NotNullWhen(true)] out string? normalizedDomain,
+            [NotNullWhen(true)] out List<string>? labels)
         {
-            partlyNormalizedDomain = null;
+            normalizedDomain = null;
+            labels = null;
 
             if (string.IsNullOrWhiteSpace(domain))
             {
-                return null;
+                return false;
             }
 
             domain = DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(domain);
@@ -42,13 +45,13 @@ namespace Nager.PublicSuffix.DomainNormalizers
             {
                 if (!Uri.TryCreate(domain, UriKind.Absolute, out Uri? uri))
                 {
-                    return null;
+                    return false;
                 }
 
                 //The Uri class changes a host with characters outside of ASCII, the host is read from the url as it is written
                 if (!DomainNormalizerHelper.TryGetHost(uri, out var host))
                 {
-                    return null;
+                    return false;
                 }
 
                 //An url can be longer than a domain, the checks apply to its host
@@ -61,29 +64,22 @@ namespace Nager.PublicSuffix.DomainNormalizers
             //A second trailing dot is an empty label
             if (domain.Length == 0 || domain[domain.Length - 1] == '.')
             {
-                return null;
+                return false;
             }
 
             if (domain.Length > DomainNormalizerHelper.MaximumDomainLength)
             {
-                return null;
+                return false;
             }
 
             //Without this check a port, a path or a whitespace becomes part of a label ("example.com:80", "user@example.com")
             //The Uri class also accepts characters in the host of an url that are not valid in a label, for example a no-break space
             if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(domain))
             {
-                return null;
+                return false;
             }
 
-            if (!DomainNormalizerHelper.TryMapDomain(domain, out var mappedDomain, out var labels))
-            {
-                return null;
-            }
-
-            partlyNormalizedDomain = mappedDomain;
-
-            return labels;
+            return DomainNormalizerHelper.TryMapDomain(domain, out normalizedDomain, out labels);
         }
     }
 }

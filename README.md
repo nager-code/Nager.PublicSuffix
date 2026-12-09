@@ -324,7 +324,7 @@ var domainInfo = domainParser.Parse("mail.dkim1._domainkey.example.com");
 //domainInfo.Subdomain = "mail.dkim1._domainkey";
 ```
 
-The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`.
+The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for `Parse(string)`, `TryParse` and `IsValidDomain`.
 
 ## ASP.NET Core Integration
 
@@ -453,7 +453,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 
 ### API
 
-- The classes `UriDomainNormalizer` and `IdnMappingDomainNormalizer` were removed. The class `DomainNormalizer` replaces both and is the default of the `DomainParser`, remove the second argument of the constructor (`new DomainParser(ruleProvider)`). The interface `IDomainNormalizer` for own implementations is unchanged.
+- The classes `UriDomainNormalizer` and `IdnMappingDomainNormalizer` were removed. The class `DomainNormalizer` replaces both and is the default of the `DomainParser`, remove the second argument of the constructor (`new DomainParser(ruleProvider)`). The method of the interface `IDomainNormalizer` is now `bool TryNormalize(string domain, out string? normalizedDomain, out List<string>? labels)` instead of `PartlyNormalizeDomainAndExtractFullyNormalizedParts`. An own implementation returns `false` for an invalid domain instead of `null`.
 - `DomainInfo` has only the constructor `DomainInfo(string, TldRule)`, it throws an exception for invalid arguments. The properties `FullyQualifiedDomainName`, `TopLevelDomain` and `TopLevelDomainRule` are no longer nullable.
 - `IDomainParser.TryParse` is also part of the interface for .NET Standard 2.0. Own implementations of the interface need this method.
 - `LoadFromUrlAsync` of the `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` was removed.
