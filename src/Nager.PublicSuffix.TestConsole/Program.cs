@@ -45,7 +45,9 @@ async Task DemoSimpleHttpRuleProviderAsync()
 
 async Task DemoLocalFileRuleProviderAsync()
 {
-    var ruleProvider = new LocalFileRuleProvider("public_suffix_list.dat");
+    //The file is copied into the output directory, the current directory can be another directory (dotnet run)
+    var filePath = Path.Combine(AppContext.BaseDirectory, "public_suffix_list.dat");
+    var ruleProvider = new LocalFileRuleProvider(filePath);
 
     await CheckAsync(ruleProvider);
 }
