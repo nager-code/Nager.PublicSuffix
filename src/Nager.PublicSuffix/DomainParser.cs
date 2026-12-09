@@ -64,12 +64,26 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            return this.GetDomainFromParts(mappedDomain, parts);
+            return this.GetDomainFromParts(mappedDomain, parts, out _);
         }
 
         /// <inheritdoc/>
         public DomainInfo? Parse(string fullyQualifiedDomainName)
         {
+            return this.ParseDomain(fullyQualifiedDomainName, out _);
+        }
+
+        /// <summary>
+        /// Parses the domain like <see cref="Parse(string)"/>
+        /// </summary>
+        /// <param name="fullyQualifiedDomainName">The domain</param>
+        /// <param name="isDefaultRule">True if only the implicit rule <c>*</c> matches, the top level domain is not part of the list</param>
+        private DomainInfo? ParseDomain(
+            string fullyQualifiedDomainName,
+            out bool isDefaultRule)
+        {
+            isDefaultRule = false;
+
             // A leading dot is an empty label, such a domain has no registrable domain
             if (!string.IsNullOrEmpty(fullyQualifiedDomainName) && DomainNormalizerHelper.IsLabelSeparator(fullyQualifiedDomainName[0]))
             {
@@ -87,7 +101,7 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            return this.GetDomainFromParts(normalizedDomain, labels);
+            return this.GetDomainFromParts(normalizedDomain, labels, out isDefaultRule);
         }
 
         /// <inheritdoc/>
@@ -121,14 +135,15 @@ namespace Nager.PublicSuffix
                 return false;
             }
 
-            var parsedDomainInfo = this.Parse(fullyQualifiedDomainName);
+            // The rule provider can load new rules at any time, the rules of the parsed domain decide whether its top level domain is part of the list
+            var parsedDomainInfo = this.ParseDomain(fullyQualifiedDomainName, out var isDefaultRule);
             if (parsedDomainInfo == null)
             {
                 return false;
             }
 
             // Only the implicit rule "*" matches, the top level domain is not part of the list
-            if (this.IsDefaultRule(parsedDomainInfo.TopLevelDomainRule))
+            if (isDefaultRule)
             {
                 return false;
             }
@@ -142,10 +157,19 @@ namespace Nager.PublicSuffix
             return true;
         }
 
+        /// <summary>
+        /// Finds the prevailing rule for the labels and creates the <see cref="DomainInfo"/>
+        /// </summary>
+        /// <param name="domain">The domain in its canonical form</param>
+        /// <param name="parts">The labels of the domain in reverse order, the list is not changed (it can belong to an own domain normalizer)</param>
+        /// <param name="isDefaultRule">True if only the implicit rule <c>*</c> matches</param>
         private DomainInfo? GetDomainFromParts(
             string? domain,
-            List<string> parts)
+            List<string> parts,
+            out bool isDefaultRule)
         {
+            isDefaultRule = false;
+
             if (domain == null)
             {
                 return null;
@@ -174,49 +198,30 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            // Domain is TLD, the domain info contains the domain as top level domain but no registrable domain
+            // The root of the same tree decides, a later call of the rule provider can return a tree with new rules
+            var winningRuleIsDefaultRule = ReferenceEquals(winningRule, domainDataStructure.TldRule);
+
+            // Domain is TLD, the domain info contains the domain as top level domain but no registrable domain.
+            // The rule is stored at the node of its labels, the domain is its public suffix and the names do not have to be compared.
             if (parts.Count == winningRule.LabelCount)
             {
-                parts.Reverse();
-                var tld = string.Join(".", parts);
-
-                if (winningRule.Type == TldRuleType.Wildcard)
+                // A single label that is not part of the list (localhost) is not a domain
+                if (winningRuleIsDefaultRule)
                 {
-                    if (winningRule == domainDataStructure.TldRule)
-                    {
-                        return null;
-                    }
-
-                    if (tld.EndsWith(winningRule.Name.Substring(1), StringComparison.Ordinal))
-                    {
-                        return new DomainInfo(domain, winningRule);
-                    }
-                }
-                else
-                {
-                    if (tld.Equals(winningRule.Name))
-                    {
-                        return new DomainInfo(domain, winningRule);
-                    }
+                    return null;
                 }
 
-                return null;
+                return new DomainInfo(domain, winningRule);
             }
 
             // No rule of the list matches, the implicit rule "*" prevails and the last label is the public suffix
-            if (winningRule == domainDataStructure.TldRule && IsIpAddress(domain))
+            if (winningRuleIsDefaultRule && IsIpAddress(domain))
             {
                 return null;
             }
 
+            isDefaultRule = winningRuleIsDefaultRule;
             return new DomainInfo(domain, winningRule);
-        }
-
-        private bool IsDefaultRule(TldRule tldRule)
-        {
-            var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
-
-            return ReferenceEquals(tldRule, domainDataStructure?.TldRule);
         }
 
         private static bool IsIpAddress(string domain)

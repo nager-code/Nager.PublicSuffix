@@ -107,9 +107,8 @@ namespace Nager.PublicSuffix
                 return;
             }
 
-            this.TopLevelDomain = publicSuffixSeparatorIndex == fullyQualifiedDomainName.Length
-                ? string.Empty
-                : fullyQualifiedDomainName.Substring(publicSuffixSeparatorIndex + 1);
+            //Every rule has a public suffix with at least one label, the dot is in front of the end of the domain
+            this.TopLevelDomain = fullyQualifiedDomainName.Substring(publicSuffixSeparatorIndex + 1);
 
             //The label in front of the public suffix
             var domainStartIndex = LastIndexOfDot(fullyQualifiedDomainName, publicSuffixSeparatorIndex) + 1;

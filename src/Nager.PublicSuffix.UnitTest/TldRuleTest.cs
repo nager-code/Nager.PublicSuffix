@@ -32,7 +32,13 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("a.b.web.*.foo", "Wildcard is only allowed as left-most label")]
         [DataRow("foo.*", "Wildcard is only allowed as left-most label")]
         [DataRow("!www.*.foo", "Wildcard is only allowed as left-most label")]
-        [DataRow("!*.foo", "Wildcard syntax not correct")]
+        //An exception rule excepts a domain from a wildcard rule, it has at least two labels and no wildcard
+        [DataRow("!*.foo", "Exception rule must not contain a wildcard")]
+        [DataRow("!", "Rule contains empty part")]
+        [DataRow("!.com", "Rule contains empty part")]
+        [DataRow("! .com", "Rule contains empty part")]
+        [DataRow("!com", "Exception rule requires at least two labels")]
+        [DataRow("!ck.", "Rule contains empty part")]
         [DataRow("www. .com", "Rule contains empty part")]
         //Characters that are not possible in a label, the data is not a public suffix list (html page, json)
         [DataRow("<!DOCTYPE", "Rule contains invalid character '<'")]
@@ -72,7 +78,6 @@ namespace Nager.PublicSuffix.UnitTest
         [DataRow("*.bar.foo", "*.bar.foo", TldRuleType.Wildcard, 3)]
         [DataRow("*.公司.cn", "*.公司.cn", TldRuleType.Wildcard, 3)]
         //The exclamation mark is not part of the name and the left-most label is not part of the public suffix
-        [DataRow("!com", "com", TldRuleType.WildcardException, 0)]
         [DataRow("!www.ck", "www.ck", TldRuleType.WildcardException, 1)]
         [DataRow("!city.kobe.jp", "city.kobe.jp", TldRuleType.WildcardException, 2)]
         public void Constructor_ValidRuleData_SetsNameTypeAndLabelCount(

@@ -279,6 +279,29 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.IsNull(domainInfo);
         }
 
+        /// <summary>
+        /// An own domain normalizer can return the same list for every call, the domain parser must not change it
+        /// </summary>
+        [TestMethod]
+        public void DomainParser_OwnDomainNormalizerReturnsSameLabels_LabelsAreNotChanged()
+        {
+            var labels = new List<string> { "uk", "co" };
+            var domainNormalizer = new FixedDomainNormalizer(true, "co.uk", labels);
+            var domainParser = CreateDomainParser(domainNormalizer);
+
+            for (var i = 0; i < 2; i++)
+            {
+                var domainInfo = domainParser.Parse("input");
+
+                Assert.IsNotNull(domainInfo);
+                Assert.AreEqual("co.uk", domainInfo.TopLevelDomain);
+                Assert.AreEqual("co.uk", domainInfo.TopLevelDomainRule.Name);
+                Assert.IsNull(domainInfo.RegistrableDomain);
+            }
+
+            CollectionAssert.AreEqual(new[] { "uk", "co" }, labels);
+        }
+
         //An own domain normalizer that returns true without a result must not cause an exception
         [DataRow(null, true)]
         [DataRow("www.example.co.uk", false)]
