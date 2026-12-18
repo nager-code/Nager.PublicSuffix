@@ -11,22 +11,22 @@ namespace Nager.PublicSuffix.Models
         /// <summary>
         /// Name
         /// </summary>
-        public string Name { get; private set; }
+        public string Name { get; }
 
         /// <summary>
         /// Type
         /// </summary>
-        public TldRuleType Type { get; private set; }
+        public TldRuleType Type { get; }
 
         /// <summary>
         /// LabelCount
         /// </summary>
-        public int LabelCount { get; private set; }
+        public int LabelCount { get; }
 
         /// <summary>
         /// Division
         /// </summary>
-        public TldRuleDivision Division { get; private set; }
+        public TldRuleDivision Division { get; }
 
         /// <summary>
         /// TldRule
@@ -160,9 +160,17 @@ namespace Nager.PublicSuffix.Models
             }
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// The rule as it is written in the list, an exception rule with the exclamation mark (<c>!www.ck</c>)
+        /// </summary>
+        /// <remarks><c>new TldRule(rule.ToString())</c> creates the same rule.</remarks>
         public override string ToString()
         {
+            if (this.Type == TldRuleType.WildcardException)
+            {
+                return $"!{this.Name}";
+            }
+
             return this.Name;
         }
 
@@ -202,11 +210,7 @@ namespace Nager.PublicSuffix.Models
         /// <inheritdoc />
         public override int GetHashCode()
         {
-            if (this.Name == null)
-            {
-                return 0;
-            }
-
+            //The constructor always sets the name
             return this.Name.GetHashCode();
         }
     }
