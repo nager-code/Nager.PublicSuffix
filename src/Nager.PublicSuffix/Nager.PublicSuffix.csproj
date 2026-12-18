@@ -8,8 +8,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
     <LangVersion>13.0</LangVersion>
-    <IncludeSource>true</IncludeSource>
+    <!-- The symbol package (snupkg) contains the pdb files, the source files are downloaded from GitHub with Source Link (part of the .NET SDK) -->
     <IncludeSymbols>true</IncludeSymbols>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
 
     <Nullable>enable</Nullable>
 
@@ -27,6 +28,11 @@
     <TargetFrameworks>netstandard2.0;netstandard2.1;net10.0</TargetFrameworks>
 	  
     <Version>3.8.0</Version>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <!-- The paths in the pdb files do not depend on the directory of the build -->
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
  
   <ItemGroup>
