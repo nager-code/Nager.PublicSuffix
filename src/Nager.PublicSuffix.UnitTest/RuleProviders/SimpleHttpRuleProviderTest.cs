@@ -1,4 +1,4 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
@@ -144,6 +144,90 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
             Assert.IsInstanceOfType<FormatException>(exception.InnerException);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A response that starts with two rules and continues with comment lines of 1024 bytes, the content has no announced length
+        /// </summary>
+        internal static GeneratedStream CreateLargeResponseStream(long length)
+        {
+            var prefix = "com\nuk\n//" + new string('x', 1024 - 10) + "\n";
+            var commentLine = "//" + new string('x', 1024 - 3) + "\n";
+
+            return new GeneratedStream(Encoding.ASCII.GetBytes(prefix), Encoding.ASCII.GetBytes(commentLine), length);
+        }
+
+        //The size of the download is limited to 16 MiB, one more byte is too much
+        [TestMethod]
+        [DataRow(0, false)]
+        [DataRow(1, true)]
+        public async Task BuildAsync_ResponseWithMaximumSize_IsLimited(int additionalBytes, bool expectFailure)
+        {
+            var stream = CreateLargeResponseStream(16 * 1024 * 1024 + additionalBytes);
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) }));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            if (!expectFailure)
+            {
+                await ruleProvider.BuildAsync();
+
+                Assert.AreEqual("example.com", new DomainParser(ruleProvider).Parse("www.example.com")?.RegistrableDomain);
+                return;
+            }
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+            Assert.Contains("maximum download size", exception.Message);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// A large response is not read up to its end, the download fails as soon as the limit is reached
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_ResponseLargerThanMaximum_KeepsExistingRules()
+        {
+            GeneratedStream largeResponseStream = null;
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = largeResponseStream == null ? new StringContent(RuleData) : new StreamContent(largeResponseStream)
+            }));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            await ruleProvider.BuildAsync();
+            var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+            largeResponseStream = CreateLargeResponseStream(64L * 1024 * 1024);
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+            Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+            Assert.IsLessThan(17L * 1024 * 1024, largeResponseStream.BytesRead);
+        }
+
+        //A response with an announced length above the limit is not read at all
+        [TestMethod]
+        public async Task BuildAsync_AnnouncedLengthLargerThanMaximum_ThrowsRuleLoadException()
+        {
+            var stream = CreateLargeResponseStream(1024);
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ =>
+            {
+                var content = new StreamContent(stream);
+                content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }));
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+            Assert.AreEqual(0, stream.BytesRead);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 

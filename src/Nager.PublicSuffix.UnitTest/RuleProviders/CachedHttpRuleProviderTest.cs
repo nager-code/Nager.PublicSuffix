@@ -1,4 +1,4 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
@@ -660,8 +660,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             try
             {
-                var longRule = string.Join(".", Enumerable.Range(0, 100).Select(i => $"label{i:D3}{new string('x', 50)}")) + ".test";
-                var ruleData = $"// {new string('a', 20000)}\ncom\n{longRule}\nco.uk\nuk\n";
+                //The comment is longer than a chunk of the response, a rule is at most 253 characters long
+                var longRule = string.Join(".", Enumerable.Range(0, 4).Select(i => $"label{i:D3}{new string('x', 50)}")) + "." + new string('y', 9) + ".test";
+                var ruleData = $"// {new string('a', 10000)}\ncom\n{longRule}\nco.uk\nuk\n";
 
                 using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
@@ -673,6 +674,96 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
                 var expectedRules = new TldRuleParser(TldRuleDivisionFilter.All).ParseRules(ruleData);
                 RuleProviderAssert.HasSameRules(new StaticRuleProvider(expectedRules), ruleProvider);
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        /// <summary>
+        /// A large response is not read up to its end and is not stored in the cache, the cache keeps its content
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheResponseLargerThanMaximum_KeepsCacheAndRules()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                GeneratedStream largeResponseStream = null;
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = largeResponseStream == null ? new StringContent(RuleData) : new StreamContent(largeResponseStream)
+                }));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+                await ruleProvider.BuildAsync();
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                largeResponseStream = SimpleHttpRuleProviderTest.CreateLargeResponseStream(64L * 1024 * 1024);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+                Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+                Assert.IsLessThan(17L * 1024 * 1024, largeResponseStream.BytesRead);
+
+                Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
+                Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+                Assert.HasCount(1, Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
+        //A cache provider without streaming receives the data as a string, the size of the download is limited too
+        [TestMethod]
+        public async Task BuildAsync_ResponseLargerThanMaximum_IsNotStoredInCache()
+        {
+            var largeResponseStream = SimpleHttpRuleProviderTest.CreateLargeResponseStream(64L * 1024 * 1024);
+            using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(largeResponseStream) }));
+            var cacheProvider = CreateCacheProvider(isCacheValid: false);
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+            Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+            Assert.IsLessThan(17L * 1024 * 1024, largeResponseStream.BytesRead);
+
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        //A response with an announced length above the limit is not read at all
+        [TestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public async Task BuildAsync_AnnouncedLengthLargerThanMaximum_ThrowsRuleLoadException(bool streamingCache)
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var stream = SimpleHttpRuleProviderTest.CreateLargeResponseStream(1024);
+                using var httpClient = new HttpClient(new StubHttpMessageHandler(_ =>
+                {
+                    var content = new StreamContent(stream);
+                    content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+                }));
+                ICacheProvider cacheProvider = streamingCache
+                    ? new LocalFileSystemCacheProvider(cachePath: cachePath)
+                    : CreateCacheProvider(isCacheValid: false).Object;
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+                Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+                Assert.AreEqual(0, stream.BytesRead);
+                Assert.IsEmpty(Directory.GetFiles(cachePath));
             }
             finally
             {

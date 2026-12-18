@@ -94,6 +94,50 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.AreEqual(expectedName, tldRule.ToString());
         }
 
+        /// <summary>
+        /// Creates a rule name of the given length with labels of at most 63 characters
+        /// </summary>
+        private static string CreateRuleName(int length)
+        {
+            var name = string.Empty;
+            while (name.Length < length)
+            {
+                var labelLength = Math.Min(63, length - name.Length - (name.Length == 0 ? 0 : 1));
+                name += (name.Length == 0 ? string.Empty : ".") + new string('a', Math.Max(labelLength, 1));
+            }
+
+            return name;
+        }
+
+        //A rule is not longer than a domain, the exclamation mark of an exception rule is not counted
+        [TestMethod]
+        [DataRow("", 253)]
+        [DataRow("*.", 251)]
+        [DataRow("!", 253)]
+        public void Constructor_RuleWithMaximumLength_IsValid(string prefix, int nameLength)
+        {
+            var ruleData = prefix + CreateRuleName(nameLength);
+
+            var tldRule = new TldRule(ruleData);
+
+            Assert.AreEqual(ruleData.TrimStart('!'), tldRule.Name);
+            Assert.AreEqual(253, tldRule.Name.Length);
+        }
+
+        [TestMethod]
+        [DataRow("", 254)]
+        [DataRow("*.", 252)]
+        [DataRow("!", 254)]
+        [DataRow("", 100000)]
+        public void Constructor_RuleLongerThanMaximum_ThrowsFormatException(string prefix, int nameLength)
+        {
+            var ruleData = prefix + CreateRuleName(nameLength);
+
+            var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));
+
+            Assert.AreEqual("Rule is longer than 253 characters", exception.Message);
+        }
+
         [TestMethod]
         public void Constructor_WithoutDivision_UsesUnknownDivision()
         {
