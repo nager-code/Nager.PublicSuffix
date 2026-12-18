@@ -96,6 +96,10 @@ namespace Nager.PublicSuffix.RuleProviders
         /// The expired data is not used if <paramref name="ignoreCache"/> is <c>true</c> or if rules of a previous call are available,
         /// in both cases the failure of the download is reported with a <see cref="RuleLoadException"/>.
         /// </para>
+        /// <para>
+        /// <paramref name="cancellationToken"/> is passed to every method of the cache provider,
+        /// a cancellation while the cache is read ends with an <see cref="OperationCanceledException"/> and does not start a download.
+        /// </para>
         /// </remarks>
         public override async Task BuildAsync(
             bool ignoreCache = false,
@@ -103,7 +107,7 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             var cacheIsUnusable = false;
 
-            if (ignoreCache == false && this._cacheProvider.IsCacheValid())
+            if (ignoreCache == false && await this._cacheProvider.IsCacheValidAsync(cancellationToken).ConfigureAwait(false))
             {
                 this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
 
@@ -182,7 +186,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
                 {
                     //The rules are parsed directly from the cache, the public suffix list is never completely in memory
-                    using var cacheReader = await streamingCacheProvider.GetReaderAsync().ConfigureAwait(false);
+                    using var cacheReader = await streamingCacheProvider.GetReaderAsync(cancellationToken).ConfigureAwait(false);
                     if (cacheReader == null)
                     {
                         return false;
@@ -191,7 +195,7 @@ namespace Nager.PublicSuffix.RuleProviders
                     return await base.CreateDomainDataStructureAsync(cacheReader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
                 }
 
-                var ruleData = await this._cacheProvider.GetAsync().ConfigureAwait(false);
+                var ruleData = await this._cacheProvider.GetAsync(cancellationToken).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(ruleData))
                 {
                     return false;
@@ -201,6 +205,7 @@ namespace Nager.PublicSuffix.RuleProviders
 
                 return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
             }
+            //An OperationCanceledException is not caught, a canceled read of the cache must not start a download
             catch (Exception exception) when (exception is RuleLoadException || exception is IOException || exception is UnauthorizedAccessException)
             {
                 this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the cache");
@@ -248,7 +253,8 @@ namespace Nager.PublicSuffix.RuleProviders
 
                 try
                 {
-                    await this._cacheProvider.SetAsync(ruleData).ConfigureAwait(false);
+                    //The download is complete, the timeout of the download does not apply to the cache
+                    await this._cacheProvider.SetAsync(ruleData, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
                 {

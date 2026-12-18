@@ -43,9 +43,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         private static Mock<ICacheProvider> CreateCacheProvider(bool isCacheValid, string cachedData = null)
         {
             var cacheProvider = new Mock<ICacheProvider>();
-            cacheProvider.Setup(x => x.IsCacheValid()).Returns(isCacheValid);
-            cacheProvider.Setup(x => x.GetAsync()).ReturnsAsync(cachedData);
-            cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
+            cacheProvider.Setup(x => x.IsCacheValidAsync(It.IsAny<CancellationToken>())).ReturnsAsync(isCacheValid);
+            cacheProvider.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(cachedData);
+            cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
             return cacheProvider;
         }
@@ -70,8 +70,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync();
 
             CollectionAssert.AreEqual(new[] { DefaultDataUrl }, httpMessageHandler.RequestUrls);
-            cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
-            cacheProvider.Verify(x => x.GetAsync(), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(RuleData, It.IsAny<CancellationToken>()), Times.Once);
+            cacheProvider.Verify(x => x.GetAsync(It.IsAny<CancellationToken>()), Times.Never);
 
             var domainParser = new DomainParser(ruleProvider);
             Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
@@ -89,7 +89,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync();
 
             Assert.IsEmpty(httpMessageHandler.RequestUrls);
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 
             var domainParser = new DomainParser(ruleProvider);
             Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
@@ -106,8 +106,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync(ignoreCache: true);
 
             Assert.HasCount(1, httpMessageHandler.RequestUrls);
-            cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
-            cacheProvider.Verify(x => x.GetAsync(), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(RuleData, It.IsAny<CancellationToken>()), Times.Once);
+            cacheProvider.Verify(x => x.GetAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]
@@ -126,7 +126,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             //The cause must be visible without a logger
             Assert.Contains($"StatusCode:{(int)statusCode}", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]
@@ -142,7 +142,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.IsInstanceOfType<HttpRequestException>(exception.InnerException);
             Assert.Contains("No network", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]
@@ -162,7 +162,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync();
 
             Assert.HasCount(1, httpMessageHandler.RequestUrls);
-            cacheProvider.Verify(x => x.SetAsync(RuleData), Times.Once);
+            cacheProvider.Verify(x => x.SetAsync(RuleData, It.IsAny<CancellationToken>()), Times.Once);
             Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
         }
 
@@ -181,7 +181,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
             await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
@@ -190,7 +190,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
             var cacheProvider = CreateCacheProvider(isCacheValid: false);
-            cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>())).ThrowsAsync(new IOException("Disk full"));
+            cacheProvider.Setup(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("Disk full"));
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
             await ruleProvider.BuildAsync();
@@ -209,7 +209,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
             await Assert.ThrowsAsync<OperationCanceledException>(() => ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token));
 
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]
@@ -259,7 +259,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 await ruleProvider1.BuildAsync();
 
                 Assert.HasCount(1, httpMessageHandler.RequestUrls);
-                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
                 Assert.AreEqual(RuleData, await cacheProvider.GetAsync());
 
                 var ruleProvider2 = new CachedHttpRuleProvider(cacheProvider, httpClient, tldRuleDivisionFilter: TldRuleDivisionFilter.ICANNOnly);
@@ -386,7 +386,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
 
                 await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
-                Assert.IsFalse(cacheProvider.IsCacheValid());
+                Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
                 Assert.IsEmpty(Directory.GetFiles(cachePath));
 
                 //The next call must not be answered with the unusable data
@@ -417,7 +417,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 //A cache file that was written by a previous version without validation
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
                 await cacheProvider.SetAsync(cachedData);
-                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
 
                 var httpMessageHandler = StubHttpMessageHandler.WithContent(RuleData);
                 using var httpClient = new HttpClient(httpMessageHandler);
@@ -726,7 +726,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync();
 
             Assert.IsFalse(Directory.Exists(cachePath));
-            Assert.IsFalse(cacheProvider.IsCacheValid());
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
 
             var domainParser = new DomainParser(ruleProvider);
             Assert.AreEqual("test.co.uk", domainParser.Parse("www.test.co.uk")?.RegistrableDomain);
@@ -752,7 +752,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
                 await ruleProvider.BuildAsync();
 
-                Assert.IsTrue(cacheProvider.IsCacheValid());
+                Assert.IsTrue(await cacheProvider.IsCacheValidAsync());
 
                 var domainParser = new DomainParser(ruleProvider);
                 Assert.AreEqual("example.co.uk", domainParser.Parse("www.example.co.uk")?.RegistrableDomain);
@@ -808,7 +808,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
                 var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath, cacheTimeToLive: TimeSpan.Zero);
                 var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
 
-                Assert.IsFalse(cacheProvider.IsCacheValid());
+                Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
 
                 var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
                 await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
@@ -874,7 +874,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
 
             Assert.AreEqual("test.co.uk", new DomainParser(ruleProvider).Parse("www.test.co.uk")?.RegistrableDomain);
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         /// <summary>
@@ -953,8 +953,8 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
             var cacheProvider = new Mock<ICacheProvider>();
-            cacheProvider.Setup(x => x.IsCacheValid()).Returns(false);
-            cacheProvider.Setup(x => x.GetAsync()).ThrowsAsync(new InvalidOperationException("Cache is broken"));
+            cacheProvider.Setup(x => x.IsCacheValidAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            cacheProvider.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("Cache is broken"));
 
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
             var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
@@ -975,7 +975,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var ruleProvider = new CachedHttpRuleProvider(cacheProvider.Object, httpClient);
             await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-            cacheProvider.Verify(x => x.GetAsync(), Times.Once);
+            cacheProvider.Verify(x => x.GetAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [TestMethod]
@@ -1032,7 +1032,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             Assert.IsTrue(stalledStream.IsDisposed);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]

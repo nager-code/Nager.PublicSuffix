@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 #if !NET
 using Nager.PublicSuffix.Polyfills;
 using System.Runtime.InteropServices;
+using System.Text;
 #endif
 
 namespace Nager.PublicSuffix.RuleProviders.CacheProviders
@@ -105,7 +106,18 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 
         /// <inheritdoc/>
         /// <remarks>A cache file with a time stamp in the future is not valid, such a file would never expire.</remarks>
-        public bool IsCacheValid()
+        public Task<bool> IsCacheValidAsync(CancellationToken cancellationToken = default)
+        {
+            //The time stamp of the file is read synchronously, the token is only checked before
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<bool>(cancellationToken);
+            }
+
+            return Task.FromResult(this.IsCacheFileValid());
+        }
+
+        private bool IsCacheFileValid()
         {
             var fileInfo = new FileInfo(this._cacheFilePath);
             if (!fileInfo.Exists)
@@ -125,28 +137,40 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         }
 
         /// <inheritdoc/>
-        public async Task<string?> GetAsync()
+        public async Task<string?> GetAsync(CancellationToken cancellationToken = default)
         {
-            if (!this.IsCacheValid())
+            if (!await this.IsCacheValidAsync(cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
 
             using var reader = File.OpenText(this._cacheFilePath);
-            return await reader.ReadToEndAsync().ConfigureAwait(false);
+#if NET
+            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+#else
+            return await ReadToEndAsync(reader, cancellationToken).ConfigureAwait(false);
+#endif
         }
 
         /// <inheritdoc/>
-        public async Task SetAsync(string data)
+        public async Task SetAsync(
+            string data,
+            CancellationToken cancellationToken = default)
         {
             //The cache file is replaced and not overwritten, a symbolic link at the path of the cache file is not followed
             using var reader = new StringReader(data ?? string.Empty);
-            await this.SetAsync(reader).ConfigureAwait(false);
+            await this.SetAsync(reader, cancellationToken).ConfigureAwait(false);
         }
 
         /// <inheritdoc/>
-        public Task<TextReader?> GetReaderAsync()
+        public Task<TextReader?> GetReaderAsync(CancellationToken cancellationToken = default)
         {
+            //The file is only opened, the caller reads it with its own cancellation token
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<TextReader?>(cancellationToken);
+            }
+
             try
             {
                 //FileShare.Delete allows the replacement of the cache file while it is read
@@ -198,10 +222,19 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                             break;
                         }
 
+#if NETSTANDARD2_1_OR_GREATER || NET6_0_OR_GREATER
+                        await streamWriter.WriteAsync(buffer.AsMemory(0, charsRead), cancellationToken).ConfigureAwait(false);
+#else
                         await streamWriter.WriteAsync(buffer, 0, charsRead).ConfigureAwait(false);
+#endif
                     }
 
+#if NET
+                    await streamWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+#else
+                    cancellationToken.ThrowIfCancellationRequested();
                     await streamWriter.FlushAsync().ConfigureAwait(false);
+#endif
                 }
                 finally
                 {
@@ -230,6 +263,37 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         }
 
 #if !NET
+        /// <summary>
+        /// Reads the data up to the end, <c>ReadToEndAsync</c> with a cancellation token is only available as of .NET 7
+        /// </summary>
+        private static async Task<string> ReadToEndAsync(TextReader reader, CancellationToken cancellationToken)
+        {
+            var stringBuilder = new StringBuilder();
+            var buffer = ArrayPool<char>.Shared.Rent(BufferSize);
+            try
+            {
+                while (true)
+                {
+#if NETSTANDARD2_1_OR_GREATER
+                    var charsRead = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+#else
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var charsRead = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+#endif
+                    if (charsRead == 0)
+                    {
+                        return stringBuilder.ToString();
+                    }
+
+                    stringBuilder.Append(buffer, 0, charsRead);
+                }
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer);
+            }
+        }
+
         /// <summary>
         /// Replaces the cache file without deleting it first, a reader does not find the cache file missing
         /// and a second process that writes the cache file at the same time does not fail.
