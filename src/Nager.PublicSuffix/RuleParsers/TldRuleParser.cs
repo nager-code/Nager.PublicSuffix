@@ -41,6 +41,7 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="data"></param>
         /// <returns></returns>
+        /// <exception cref="FormatException">The data contains an invalid rule or a line with more than 16384 characters, thrown during the enumeration</exception>
         public IEnumerable<TldRule> ParseRules(string data)
         {
             var activeDivision = TldRuleDivision.Unknown;
@@ -70,6 +71,7 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="lines"></param>
         /// <returns></returns>
+        /// <exception cref="FormatException">A line is an invalid rule or has more than 16384 characters, thrown during the enumeration</exception>
         public IEnumerable<TldRule> ParseRules(IEnumerable<string> lines)
         {
             var activeDivision = TldRuleDivision.Unknown;

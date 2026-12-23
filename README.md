@@ -446,7 +446,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
-| A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, `new TldRule(...)` throws a `FormatException` for such a rule |
+| A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, see [Limits](#limits). `new TldRule(...)` and the methods `ParseRules` and `ParseRulesAsync` of the `TldRuleParser` throw a `FormatException` |
 | Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
