@@ -78,7 +78,7 @@ namespace Nager.PublicSuffix.RuleProviders
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+            RuleProviderLog.DownloadStarted(this._logger, this._dataFileUrl);
 
             //The timeout of the HttpClient ends with the headers of the response, the timeout is applied to the complete download
             using var downloadTimeout = new DownloadTimeout(this._httpClient, cancellationToken);
@@ -103,7 +103,7 @@ namespace Nager.PublicSuffix.RuleProviders
             catch (Exception exception) when (downloadTimeout.HasElapsed)
             {
                 var ruleLoadException = downloadTimeout.CreateException(this._dataFileUrl, exception);
-                this._logger.LogError(ruleLoadException, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, ruleLoadException);
 
                 throw ruleLoadException;
             }
@@ -119,13 +119,13 @@ namespace Nager.PublicSuffix.RuleProviders
             }
             catch (RuleLoadException exception)
             {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
 
                 throw;
             }
             catch (Exception exception)
             {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
 
                 throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
             }
