@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Text;
 
 namespace Nager.PublicSuffix.Unicode
 {
@@ -124,6 +125,108 @@ namespace Nager.PublicSuffix.Unicode
         }
 
         /// <summary>
+        /// Encodes a label, the result has no prefix (<c>mnchen-3ya</c> for <c>münchen</c>)
+        /// </summary>
+        /// <remarks>
+        /// The domain normalizer only decodes, the encoding is used to check the length of a label in the ACE form.
+        /// A label of a domain has at most 253 characters, the differences of the encoding stay far below the limit of an int.
+        /// </remarks>
+        /// <param name="label">The label in Unicode, a surrogate pair is one code point</param>
+        /// <returns>The encoded label without the prefix <c>xn--</c></returns>
+        public static string Encode(string label)
+        {
+            Span<int> codePoints = label.Length <= 256 ? stackalloc int[256] : new int[label.Length];
+            var codePointCount = 0;
+
+            for (var i = 0; i < label.Length; i++)
+            {
+                if (char.IsHighSurrogate(label[i]) && i + 1 < label.Length && char.IsLowSurrogate(label[i + 1]))
+                {
+                    codePoints[codePointCount++] = char.ConvertToUtf32(label[i], label[i + 1]);
+                    i++;
+                    continue;
+                }
+
+                codePoints[codePointCount++] = label[i];
+            }
+
+            codePoints = codePoints.Slice(0, codePointCount);
+
+            //The ASCII characters of the label are written first, in their order and followed by the delimiter
+            var output = new StringBuilder(label.Length + 8);
+            foreach (var codePoint in codePoints)
+            {
+                if (codePoint < InitialCodePoint)
+                {
+                    output.Append((char)codePoint);
+                }
+            }
+
+            var basicLength = output.Length;
+            var handledCount = basicLength;
+            if (basicLength > 0)
+            {
+                output.Append(Delimiter);
+            }
+
+            var currentCodePoint = InitialCodePoint;
+            var delta = 0;
+            var bias = InitialBias;
+
+            while (handledCount < codePointCount)
+            {
+                //The smallest code point that is not encoded yet
+                var nextCodePoint = int.MaxValue;
+                foreach (var codePoint in codePoints)
+                {
+                    if (codePoint >= currentCodePoint && codePoint < nextCodePoint)
+                    {
+                        nextCodePoint = codePoint;
+                    }
+                }
+
+                delta += (nextCodePoint - currentCodePoint) * (handledCount + 1);
+                currentCodePoint = nextCodePoint;
+
+                foreach (var codePoint in codePoints)
+                {
+                    if (codePoint < currentCodePoint)
+                    {
+                        delta++;
+                    }
+
+                    if (codePoint != currentCodePoint)
+                    {
+                        continue;
+                    }
+
+                    var remainder = delta;
+                    for (var k = Base; ; k += Base)
+                    {
+                        var threshold = k <= bias ? MinimumThreshold : k >= bias + MaximumThreshold ? MaximumThreshold : k - bias;
+                        if (remainder < threshold)
+                        {
+                            break;
+                        }
+
+                        output.Append(GetCharacter(threshold + ((remainder - threshold) % (Base - threshold))));
+                        remainder = (remainder - threshold) / (Base - threshold);
+                    }
+
+                    output.Append(GetCharacter(remainder));
+                    bias = Adapt(delta, handledCount + 1, handledCount == basicLength);
+                    delta = 0;
+                    handledCount++;
+                }
+
+                delta++;
+                currentCodePoint++;
+            }
+
+            return output.ToString();
+        }
+
+        /// <summary>
         /// Converts code points to a string
         /// </summary>
         /// <param name="codePoints"></param>
@@ -165,6 +268,11 @@ namespace Nager.PublicSuffix.Unicode
             }
 
             return -1;
+        }
+
+        private static char GetCharacter(int digit)
+        {
+            return (char)(digit < 26 ? 'a' + digit : '0' + digit - 26);
         }
 
         private static int Adapt(int delta, int codePointCount, bool firstTime)

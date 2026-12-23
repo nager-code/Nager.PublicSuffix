@@ -62,6 +62,61 @@ namespace Nager.PublicSuffix.UnitTest.Unicode
         }
 
         [TestMethod]
+        [DataRow("m\u00FCnchen", "mnchen-3ya")]
+        [DataRow("\u00FC", "tda")]
+        [DataRow("\u98DF\u72EE", "85x722f")]
+        [DataRow("\U0001F600", "e28h")]
+        [DataRow("a-b\u00FC", "a-b-joa")]
+        [DataRow("abc", "abc-")]
+        //The examples of RFC 3492, section 7.1, the case of the ASCII characters is kept
+        [DataRow("Pro\u010Dprost\u011Bnemluv\u00ED\u010Desky", "Proprostnemluvesky-uyb24dma41a")]
+        [DataRow("\u306A\u305C\u307F\u3093\u306A\u65E5\u672C\u8A9E\u3092\u8A71\u3057\u3066\u304F\u308C\u306A\u3044\u306E\u304B", "n8jok5ay5dzabd5bym9f0cm5685rrjetr6pdxa")]
+        [DataRow("3\u5E74B\u7D44\u91D1\u516B\u5148\u751F", "3B-ww4c5e180e575a65lsy2b")]
+        [DataRow("\u5B89\u5BA4\u5948\u7F8E\u6075-with-SUPER-MONKEYS", "-with-SUPER-MONKEYS-pc58ag80a8qai00g7n9n")]
+        public void Encode_Label_ReturnsEncodedLabel(string label, string expectedEncodedLabel)
+        {
+            Assert.AreEqual(expectedEncodedLabel, Punycode.Encode(label));
+        }
+
+        [TestMethod]
+        public void Encode_RandomLabel_IsSameAsReferenceAndCanBeDecoded()
+        {
+            int[][] alphabets =
+            [
+                [.. "abcdefghijklmnopqrstuvwxyz0123456789-"],
+                [.. "äöüßéèêñçåøæ"],
+                [.. "абвгдежзийклмнопрстуфхцчшщъыьэюя"],
+                [.. "公司食狮中文网络香港台湾新加坡"],
+                [0x1F600, 0x1F4A9, 0x10330, 0x20000, 0x2FA1D, 0xE0100, 0x10FFFF],
+            ];
+
+            var random = new Random(20261209);
+            var failures = new List<string>();
+
+            for (var i = 0; i < 20000; i++)
+            {
+                var builder = new StringBuilder();
+                var length = random.Next(1, 64);
+
+                for (var j = 0; j < length; j++)
+                {
+                    var alphabet = alphabets[random.Next(alphabets.Length)];
+                    builder.Append(char.ConvertFromUtf32(alphabet[random.Next(alphabet.Length)]));
+                }
+
+                var label = builder.ToString();
+                var encodedLabel = Punycode.Encode(label);
+
+                if (encodedLabel != ReferencePunycodeEncoder.EncodeLabel(label) || Decode(encodedLabel) != label)
+                {
+                    failures.Add($"{UnicodeTestData.Describe(label)} is encoded {encodedLabel}");
+                }
+            }
+
+            Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.GetRange(0, Math.Min(20, failures.Count))));
+        }
+
+        [TestMethod]
         //A character that is not a digit of punycode
         [DataRow("tda!")]
         [DataRow("t_a")]

@@ -125,6 +125,9 @@ For an url use `Parse(Uri)`, `Parse(string)` also accepts a string that starts w
 A single trailing dot (`example.com.`) is removed.
 The label separators of IDNA (`。`, `．` and `｡`) are handled like a dot, `example。com` gives `example.com`.
 
+The length of a label is not checked by default.
+With `new DomainParser(ruleProvider, new DomainNormalizer(checkDnsLengthLimits: true))` a domain must fit into the DNS: every label has at most 63 characters and the domain at most 253 characters, both counted in punycode (`xn--...`).
+
 ### Internationalized Domain Names
 
 A domain can be passed in unicode or in punycode notation, the result uses the notation of the input.
