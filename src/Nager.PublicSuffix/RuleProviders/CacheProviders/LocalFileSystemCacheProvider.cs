@@ -14,7 +14,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
     /// <summary>
     /// LocalFileSystemCacheProvider, write the data to a cache file in a directory of the user
     /// </summary>
-    public class LocalFileSystemCacheProvider : IStreamingCacheProvider
+    public sealed class LocalFileSystemCacheProvider : IStreamingCacheProvider
     {
         private const int BufferSize = 4096;
         private const string DefaultDirectoryName = "Nager.PublicSuffix";

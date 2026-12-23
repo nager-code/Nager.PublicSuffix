@@ -14,7 +14,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// Simple Http RuleProvider
     /// </summary>
-    public class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
+    public sealed class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
     {
         private bool _disposed;
         private readonly string _dataFileUrl;
@@ -48,26 +48,17 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
+        /// <remarks>Disposes the <see cref="HttpClient"/> only if the rule provider has created it</remarks>
         public void Dispose()
-        {
-            this.Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        /// <inheritdoc/>
-        protected virtual void Dispose(bool disposing)
         {
             if (this._disposed)
             {
                 return;
             }
 
-            if (disposing)
+            if (this._disposeHttpClient)
             {
-                if (this._disposeHttpClient)
-                {
-                    this._httpClient.Dispose();
-                }
+                this._httpClient.Dispose();
             }
 
             this._disposed = true;

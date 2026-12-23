@@ -6,7 +6,7 @@ namespace Nager.PublicSuffix
     /// <summary>
     /// Domain Info
     /// </summary>
-    public class DomainInfo
+    public sealed class DomainInfo
     {
         /// <summary>
         /// Domain Name without the TLD<para />

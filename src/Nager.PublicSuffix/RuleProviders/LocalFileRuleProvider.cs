@@ -11,7 +11,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// LocalFile RuleProvider
     /// </summary>
-    public class LocalFileRuleProvider : BaseRuleProvider
+    public sealed class LocalFileRuleProvider : BaseRuleProvider
     {
         private readonly string _filePath;
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;

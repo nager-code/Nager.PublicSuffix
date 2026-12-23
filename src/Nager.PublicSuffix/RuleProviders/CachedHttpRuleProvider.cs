@@ -18,7 +18,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// CachedHttp RuleProvider
     /// </summary>
-    public class CachedHttpRuleProvider : BaseRuleProvider
+    public sealed class CachedHttpRuleProvider : BaseRuleProvider
     {
         private readonly string _dataFileUrl;
         private readonly ILogger<CachedHttpRuleProvider> _logger;
