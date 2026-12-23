@@ -1,4 +1,4 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
@@ -211,7 +211,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             GeneratedStream largeResponseStream = null;
             using var httpClient = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = largeResponseStream == null ? new StringContent(RuleData) : new StreamContent(largeResponseStream)
+                Content = largeResponseStream is null ? new StringContent(RuleData) : new StreamContent(largeResponseStream)
             }));
 
             using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
