@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Nager.PublicSuffix.Models;
@@ -32,11 +32,8 @@ namespace Nager.PublicSuffix.Extensions
                 {
                     rulesData.Append("\n");
 
-                    if (rule.Type == TldRuleType.WildcardException)
-                    {
-                        rulesData.Append("!");
-                    }
-                    rulesData.Append(rule.Name);
+                    //An exception rule starts with the exclamation mark
+                    rulesData.Append(rule.ToString());
                 }
             
                 rulesData.Append(division.Key switch
