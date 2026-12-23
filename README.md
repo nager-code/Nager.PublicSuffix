@@ -444,8 +444,8 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
-| Calls of `BuildAsync` at the same time  | Each call loaded the rules on its own, also in parallel          | A call of the http rule providers during a running call waits and gets its result, see [Update the Rules](#update-the-rules) |
 | Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
+| Calls of `BuildAsync` at the same time  | Each call loaded the rules on its own, also in parallel          | A call of the http rule providers during a running call waits and gets its result, see [Update the Rules](#update-the-rules) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
