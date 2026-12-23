@@ -732,7 +732,7 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
             Assert.IsLessThan(17L * 1024 * 1024, largeResponseStream.BytesRead);
 
-            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>()), Times.Never);
+            cacheProvider.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
