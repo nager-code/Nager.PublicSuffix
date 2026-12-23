@@ -27,7 +27,7 @@ namespace Nager.PublicSuffix.Models
         /// </summary>
         public Dictionary<string, DomainDataStructure> Nested
         {
-            get { return this._nested ??= new Dictionary<string, DomainDataStructure>(); }
+            get { return this._nested ??= []; }
             set { this._nested = value; }
         }
 
