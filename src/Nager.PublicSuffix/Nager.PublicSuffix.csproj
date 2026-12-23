@@ -7,7 +7,7 @@
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
-    <LangVersion>13.0</LangVersion>
+    <LangVersion>14.0</LangVersion>
     <!-- The symbol package (snupkg) contains the pdb files, the source files are downloaded from GitHub with Source Link (part of the .NET SDK) -->
     <IncludeSymbols>true</IncludeSymbols>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
