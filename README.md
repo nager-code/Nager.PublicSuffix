@@ -178,7 +178,7 @@ await ruleProvider.BuildAsync(ignoreCache: true); //always downloads the list
 
 ### Handle a Failure on Loading the Rules
 
-`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data, data that exceeds a [limit](#limits)), the cause is available via `InnerException`. Rules of a previous successful call are kept.
 
 ```cs
 try
@@ -198,6 +198,16 @@ The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete 
 ```cs
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 ```
+
+### Limits
+
+The rule providers check the data against the following limits, a response that is not a public suffix list (for example of a misconfigured mirror) cannot use all the memory or fill the cache. Data that exceeds a limit fails with a `RuleLoadException`, the cache keeps its content.
+
+| Limit                                                                     | Value                                               |
+| ------------------------------------------------------------------------- | --------------------------------------------------- |
+| Size of a download (`SimpleHttpRuleProvider`, `CachedHttpRuleProvider`)   | 16 MiB, the list has about 350 KB                   |
+| Length of a line, a comment included                                      | 16,384 characters, the longest line has 155         |
+| Length of a rule                                                          | 253 characters (the maximum length of a domain)     |
 
 ### Logging
 
@@ -436,6 +446,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
+| A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, see [Limits](#limits). `new TldRule(...)` and the methods `ParseRules` and `ParseRulesAsync` of the `TldRuleParser` throw a `FormatException` |
 | Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |

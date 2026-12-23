@@ -15,6 +15,15 @@ namespace Nager.PublicSuffix.RuleParsers
     {
         private const int BufferSize = 4096;
 
+        /// <summary>
+        /// The maximum length of a line, a comment included. The longest line of the Public Suffix List has about 150 characters.
+        /// </summary>
+        /// <remarks>
+        /// Without a limit a line without line break is buffered completely,
+        /// data that is not a public suffix list (a large file or a response without line breaks) could use all the memory.
+        /// </remarks>
+        internal const int MaximumLineLength = 16 * 1024;
+
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;
 
         /// <summary>
@@ -32,6 +41,7 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="data"></param>
         /// <returns></returns>
+        /// <exception cref="FormatException">The data contains an invalid rule or a line with more than 16384 characters, thrown during the enumeration</exception>
         public IEnumerable<TldRule> ParseRules(string data)
         {
             var activeDivision = TldRuleDivision.Unknown;
@@ -61,6 +71,7 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <remarks>The rules are parsed lazily while the result is enumerated</remarks>
         /// <param name="lines"></param>
         /// <returns></returns>
+        /// <exception cref="FormatException">A line is an invalid rule or has more than 16384 characters, thrown during the enumeration</exception>
         public IEnumerable<TldRule> ParseRules(IEnumerable<string> lines)
         {
             var activeDivision = TldRuleDivision.Unknown;
@@ -78,10 +89,12 @@ namespace Nager.PublicSuffix.RuleParsers
         /// <summary>
         /// Parse the rules of a reader in small chunks, without loading the whole data into memory
         /// </summary>
+        /// <remarks>Only an incomplete line is buffered, a line with more than 16384 characters is not valid.</remarks>
         /// <param name="reader">The reader providing the public suffix list data</param>
         /// <param name="ruleHandler">Is called for every parsed rule</param>
         /// <param name="cancellationToken"></param>
         /// <returns>The number of parsed rules</returns>
+        /// <exception cref="FormatException">The data contains an invalid rule or a line with more than 16384 characters</exception>
         public async Task<int> ParseRulesAsync(
             TextReader reader,
             Action<TldRule> ruleHandler,
@@ -122,6 +135,13 @@ namespace Nager.PublicSuffix.RuleParsers
                     //Parse all complete lines and keep the begin of an incomplete line for the next read
                     var consumedLength = this.ParseCompleteLines(buffer.AsSpan(0, bufferedLength), ruleHandler, ref activeDivision, ref ruleCount);
                     bufferedLength -= consumedLength;
+
+                    //The buffer only grows for a line that is not longer than the maximum
+                    if (bufferedLength > MaximumLineLength)
+                    {
+                        throw CreateLineTooLongException();
+                    }
+
                     if (consumedLength > 0 && bufferedLength > 0)
                     {
                         Array.Copy(buffer, consumedLength, buffer, 0, bufferedLength);
@@ -175,6 +195,12 @@ namespace Nager.PublicSuffix.RuleParsers
             ReadOnlySpan<char> line,
             ref TldRuleDivision activeDivision)
         {
+            //The same limit applies to data that is already in memory, the result does not depend on the source of the data
+            if (line.Length > MaximumLineLength)
+            {
+                throw CreateLineTooLongException();
+            }
+
             line = line.Trim();
 
             //Ignore empty lines
@@ -231,6 +257,11 @@ namespace Nager.PublicSuffix.RuleParsers
 
             //Only a line with a rule requires a string
             return new TldRule(line.ToString(), activeDivision);
+        }
+
+        internal static FormatException CreateLineTooLongException()
+        {
+            return new FormatException($"Line is longer than {MaximumLineLength} characters");
         }
     }
 }
