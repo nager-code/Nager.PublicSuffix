@@ -1,5 +1,6 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.Unicode;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
@@ -318,6 +319,36 @@ namespace Nager.PublicSuffix.UnitTest
                 Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.RegistrableDomain), encodedDomainInfo.RegistrableDomain, domain);
                 Assert.AreEqual(ReferencePunycodeEncoder.EncodeDomain(domainInfo.TopLevelDomain), encodedDomainInfo.TopLevelDomain, domain);
             }
+        }
+
+        /// <summary>
+        /// An own rule in punycode or in another notation is converted to the canonical form,
+        /// it matches the domain in both notations
+        /// </summary>
+        [TestMethod]
+        [DataRow("xn--55qx5d.cn", "www.xn--85x722f.xn--55qx5d.cn", "xn--85x722f.xn--55qx5d.cn", "xn--55qx5d.cn")]
+        [DataRow("xn--55qx5d.cn", "www.\u98DF\u72EE.\u516C\u53F8.cn", "\u98DF\u72EE.\u516C\u53F8.cn", "\u516C\u53F8.cn")]
+        [DataRow("XN--55QX5D.CN", "www.xn--85x722f.xn--55qx5d.cn", "xn--85x722f.xn--55qx5d.cn", "xn--55qx5d.cn")]
+        [DataRow("*.xn--55qx5d.cn", "www.xn--85x722f.xn--55qx5d.cn", "www.xn--85x722f.xn--55qx5d.cn", "xn--85x722f.xn--55qx5d.cn")]
+        [DataRow("mu\u0308nchen.de", "www.example.m\u00FCnchen.de", "example.m\u00FCnchen.de", "m\u00FCnchen.de")]
+        [DataRow("mu\u0308nchen.de", "www.example.xn--mnchen-3ya.de", "example.xn--mnchen-3ya.de", "xn--mnchen-3ya.de")]
+        [DataRow("\uFF43\uFF4F.uk", "www.example.co.uk", "example.co.uk", "co.uk")]
+        public void Parse_OwnRuleInOtherNotation_MatchesDomain(
+            string ruleData,
+            string domain,
+            string expectedRegistrableDomain,
+            string expectedTopLevelDomain)
+        {
+            var ruleProvider = new StaticRuleProvider(new List<TldRule> { new TldRule("cn"), new TldRule("de"), new TldRule("uk"), new TldRule(ruleData) });
+            var domainParser = new DomainParser(ruleProvider);
+
+            var domainInfo = domainParser.Parse(domain);
+
+            Assert.IsNotNull(domainInfo);
+            Assert.AreEqual(expectedRegistrableDomain, domainInfo.RegistrableDomain);
+            Assert.AreEqual(expectedTopLevelDomain, domainInfo.TopLevelDomain);
+            Assert.AreEqual(new TldRule(ruleData), domainInfo.TopLevelDomainRule);
+            Assert.IsTrue(domainParser.IsValidDomain(domain));
         }
 
         [TestMethod]
