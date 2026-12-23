@@ -91,7 +91,70 @@ namespace Nager.PublicSuffix.UnitTest
             Assert.AreEqual(expectedName, tldRule.Name);
             Assert.AreEqual(expectedType, tldRule.Type);
             Assert.AreEqual(expectedLabelCount, tldRule.LabelCount);
-            Assert.AreEqual(expectedName, tldRule.ToString());
+        }
+
+        //ToString returns the rule as it is written in the list, with the exclamation mark of an exception rule
+        [DataRow("com", "com")]
+        [DataRow("CO.UK", "co.uk")]
+        [DataRow("*.ck", "*.ck")]
+        [DataRow("!www.ck", "!www.ck")]
+        [DataRow("!City.Kobe.jp", "!city.kobe.jp")]
+        [TestMethod]
+        public void ToString_ValidRuleData_ReturnsRuleOfTheList(string ruleData, string expectedText)
+        {
+            var tldRule = new TldRule(ruleData);
+
+            Assert.AreEqual(expectedText, tldRule.ToString());
+
+            //The text creates the same rule
+            var parsedTldRule = new TldRule(tldRule.ToString());
+            Assert.AreEqual(tldRule, parsedTldRule);
+            Assert.AreEqual(tldRule.Type, parsedTldRule.Type);
+            Assert.AreEqual(tldRule.LabelCount, parsedTldRule.LabelCount);
+        }
+
+        /// <summary>
+        /// Creates a rule name of the given length with labels of at most 63 characters
+        /// </summary>
+        private static string CreateRuleName(int length)
+        {
+            var name = string.Empty;
+            while (name.Length < length)
+            {
+                var labelLength = Math.Min(63, length - name.Length - (name.Length == 0 ? 0 : 1));
+                name += (name.Length == 0 ? string.Empty : ".") + new string('a', Math.Max(labelLength, 1));
+            }
+
+            return name;
+        }
+
+        //A rule is not longer than a domain, the exclamation mark of an exception rule is not counted
+        [TestMethod]
+        [DataRow("", 253)]
+        [DataRow("*.", 251)]
+        [DataRow("!", 253)]
+        public void Constructor_RuleWithMaximumLength_IsValid(string prefix, int nameLength)
+        {
+            var ruleData = prefix + CreateRuleName(nameLength);
+
+            var tldRule = new TldRule(ruleData);
+
+            Assert.AreEqual(ruleData.TrimStart('!'), tldRule.Name);
+            Assert.AreEqual(253, tldRule.Name.Length);
+        }
+
+        [TestMethod]
+        [DataRow("", 254)]
+        [DataRow("*.", 252)]
+        [DataRow("!", 254)]
+        [DataRow("", 100000)]
+        public void Constructor_RuleLongerThanMaximum_ThrowsFormatException(string prefix, int nameLength)
+        {
+            var ruleData = prefix + CreateRuleName(nameLength);
+
+            var exception = Assert.ThrowsExactly<FormatException>(() => new TldRule(ruleData));
+
+            Assert.AreEqual("Rule is longer than 253 characters", exception.Message);
         }
 
         [TestMethod]

@@ -178,7 +178,7 @@ await ruleProvider.BuildAsync(ignoreCache: true); //always downloads the list
 
 ### Handle a Failure on Loading the Rules
 
-`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data, data that exceeds a [limit](#limits)), the cause is available via `InnerException`. Rules of a previous successful call are kept.
 
 ```cs
 try
@@ -198,6 +198,16 @@ The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete 
 ```cs
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 ```
+
+### Limits
+
+The rule providers check the data against the following limits, a response that is not a public suffix list (for example of a misconfigured mirror) cannot use all the memory or fill the cache. Data that exceeds a limit fails with a `RuleLoadException`, the cache keeps its content.
+
+| Limit                                                                     | Value                                               |
+| ------------------------------------------------------------------------- | --------------------------------------------------- |
+| Size of a download (`SimpleHttpRuleProvider`, `CachedHttpRuleProvider`)   | 16 MiB, the list has about 350 KB                   |
+| Length of a line, a comment included                                      | 16,384 characters, the longest line has 155         |
+| Length of a rule                                                          | 253 characters (the maximum length of a domain)     |
 
 ### Logging
 
@@ -342,7 +352,7 @@ var domainInfo = domainParser.Parse("mail.dkim1._domainkey.example.com");
 //domainInfo.Subdomain = "mail.dkim1._domainkey";
 ```
 
-The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for `Parse(string)`, `TryParse` and `IsValidDomain`.
+The `Uri` class is only used to find the host of an url. An own implementation of the interface `IDomainNormalizer` can be passed as the optional second parameter of the `DomainParser`, it is used for every method of the `DomainParser`. `Parse(Uri)` passes the host of the uri to it (`Uri.Host`, a host with characters outside of ASCII as it is written in the uri).
 
 ## ASP.NET Core Integration
 
@@ -436,6 +446,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
+| A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, see [Limits](#limits). `new TldRule(...)` and the methods `ParseRules` and `ParseRulesAsync` of the `TldRuleParser` throw a `FormatException` |
 | Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
@@ -468,6 +479,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
+- `Parse(Uri)` passes the host of the uri to an own `IDomainNormalizer`, the domain normalizer decides about it like about the input of `Parse(string)`. In version 3 `Parse(Uri)` ignored the domain normalizer.
 - An internationalized domain name is converted to its canonical form with Unicode tables that are part of the library, see [Internationalized Domain Names](#internationalized-domain-names). The class `IdnMapping` of .NET and the Unicode data of the operating system are no longer used, the result is the same on every system. Compare a stored domain with the canonical form of version 4.
 - The host of an url with a control character for the text direction is not valid. The `Uri` class removes such a character, version 3 returned the host without it.
 
@@ -481,4 +493,5 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - The classes of the library are sealed: `DomainParser`, `DomainInfo`, `DomainNormalizer`, `TldRule`, `TldRuleParser`, `DomainDataStructure`, `RuleLoadException`, the rule providers and the `LocalFileSystemCacheProvider`. An own rule provider derives from `BaseRuleProvider` or implements `IRuleProvider`, the other extension points are the interfaces `IDomainParser`, `IDomainNormalizer`, `ICacheProvider` and `IStreamingCacheProvider`. The `SimpleHttpRuleProvider` no longer has the method `Dispose(bool)`.
 - Every method of `ICacheProvider` and `IStreamingCacheProvider` has a `CancellationToken`, the `CachedHttpRuleProvider` passes the token of `BuildAsync`. `bool IsCacheValid()` is replaced by `Task<bool> IsCacheValidAsync(CancellationToken cancellationToken = default)`, the other methods are `GetAsync(CancellationToken)`, `SetAsync(string, CancellationToken)` and `GetReaderAsync(CancellationToken)`. An own cache provider implements the new signatures; a canceled operation throws an `OperationCanceledException`, which the rule provider does not treat as an unusable cache.
 - `TldRule` rejects a rule with whitespace or other invalid characters with a `FormatException`, also an exception rule with only one label (`!com`) or with a wildcard (`!*.foo`). `Equals` compares the name and the type of the rule.
+- `TldRule.ToString()` of an exception rule returns the rule as it is written in the list (`!www.ck`), `new TldRule(rule.ToString())` creates the same rule. `Name` is unchanged (`www.ck`). The properties of `TldRule` have no setter.
 - The `DomainParser` no longer changes the list of labels that an own `IDomainNormalizer` returns, the domain normalizer can return the same list for several calls.

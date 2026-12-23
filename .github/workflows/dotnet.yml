@@ -9,14 +9,22 @@ on:
   pull_request:
     paths:
     - 'src/**'
+    - '.github/workflows/**'
     branches: [ main ]
+
+# The jobs only read the repository, a job that needs more declares it
+permissions:
+  contents: read
 
 jobs:
   build:
 
     runs-on: ubuntu-latest
     
+    # The permissions of a job replace those of the workflow, the checkout needs contents: read
+    # The NuGet login uses trusted publishing and needs a token of GitHub (id-token: write)
     permissions:
+      contents: read
       id-token: write
 
     steps:
@@ -64,3 +72,35 @@ jobs:
       run: |
         cd $GITHUB_WORKSPACE/out
         dotnet nuget push *.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{steps.login.outputs.NUGET_API_KEY}} --skip-duplicate
+
+  test:
+    # The cache provider has code for Windows (replacing the cache file, symbolic link at the path of the cache file), the tests also run on Windows.
+    # The code for Linux and macOS (permissions of the cache directory via mkdir of the libc) is tested by the job build on Linux.
+    # macOS is not part of the workflow, its runners are often not available. Packing and publishing are only part of the job on Linux.
+    name: test (windows)
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        # bash instead of PowerShell, a failing command of a step with several commands fails the step
+        shell: bash
+        working-directory: ./src
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+    - name: Restore dependencies
+      run: dotnet restore
+    - name: Build
+      run: dotnet build --configuration Release --no-restore
+    - name: Test
+      run: |
+        dotnet test --configuration Release --no-restore --no-build --verbosity normal
+    - name: Test the .NET Standard builds
+      # The tests are built again with the other build of the library, this step must follow the steps with --no-build.
+      run: |
+        dotnet test Nager.PublicSuffix.UnitTest --configuration Release --no-restore -p:LibraryTargetFramework=netstandard2.1
+        dotnet test Nager.PublicSuffix.UnitTest --configuration Release --no-restore -p:LibraryTargetFramework=netstandard2.0

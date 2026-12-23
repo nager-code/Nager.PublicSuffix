@@ -64,7 +64,9 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <param name="tldRuleDivisionFilter"></param>
         /// <param name="cancellationToken"></param>
         /// <returns><c>false</c> if the data does not contain a rule, the current DomainDataStructure is kept in this case</returns>
-        /// <exception cref="RuleLoadException">The data contains an invalid rule, the current DomainDataStructure is kept in this case</exception>
+        /// <exception cref="RuleLoadException">
+        /// The data contains an invalid rule or a line that is longer than 16384 characters, the current DomainDataStructure is kept in this case
+        /// </exception>
         protected async Task<bool> CreateDomainDataStructureAsync(
             TextReader reader,
             TldRuleDivisionFilter tldRuleDivisionFilter,
@@ -81,7 +83,8 @@ namespace Nager.PublicSuffix.RuleProviders
             }
             catch (FormatException exception)
             {
-                throw new RuleLoadException($"The data contains an invalid rule. {exception.Message}", exception);
+                //The message of the exception names the cause, an invalid rule or a line that is too long (also a comment line)
+                throw new RuleLoadException($"The data is not a valid public suffix list. {exception.Message}", exception);
             }
 
             if (ruleCount == 0)
