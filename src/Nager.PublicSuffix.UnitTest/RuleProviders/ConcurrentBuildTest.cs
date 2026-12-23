@@ -167,10 +167,13 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             AssertRulesAreLoaded(ruleProvider);
         }
 
+        /// <summary>
+        /// A waiting call gets the exception of the running download, a call after the failed download downloads the list again
+        /// </summary>
         [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
-        public async Task BuildAsync_RunningDownloadFails_WaitingCallDownloads(bool useCachedHttpRuleProvider)
+        public async Task BuildAsync_RunningDownloadFails_WaitingCallGetsItsException(bool useCachedHttpRuleProvider)
         {
             //The first request fails, the second succeeds
             var httpMessageHandler = new GatedHttpMessageHandler(requestNumber => requestNumber == 1 ? HttpStatusCode.InternalServerError : HttpStatusCode.OK);
@@ -184,12 +187,96 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             httpMessageHandler.Release();
 
-            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => firstBuild);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => firstBuild);
+            Assert.AreSame(exception, await Assert.ThrowsExactlyAsync<RuleLoadException>(() => secondBuild));
+            Assert.AreEqual(1, httpMessageHandler.RequestCount);
+
+            await ruleProvider.BuildAsync();
+
+            Assert.AreEqual(2, httpMessageHandler.RequestCount);
+            AssertRulesAreLoaded(ruleProvider);
+        }
+
+        /// <summary>
+        /// A cancellation of the running call is not a failure of the download, the waiting call downloads the list itself
+        /// </summary>
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task BuildAsync_RunningCallIsCanceled_WaitingCallDownloads(bool useCachedHttpRuleProvider)
+        {
+            var httpMessageHandler = new GatedHttpMessageHandler();
+            using var httpClient = new HttpClient(httpMessageHandler);
+            using var simpleHttpRuleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            IRuleProvider ruleProvider = useCachedHttpRuleProvider ? CreateCachedHttpRuleProvider(httpClient) : simpleHttpRuleProvider;
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            var firstBuild = ruleProvider.BuildAsync(cancellationToken: cancellationTokenSource.Token);
+            await httpMessageHandler.FirstRequestReceived;
+            var secondBuild = ruleProvider.BuildAsync();
+
+            cancellationTokenSource.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => firstBuild);
+
+            httpMessageHandler.Release();
             await secondBuild;
 
             Assert.AreEqual(2, httpMessageHandler.RequestCount);
             Assert.AreEqual(1, httpMessageHandler.MaximumRunningRequestCount);
             AssertRulesAreLoaded(ruleProvider);
+        }
+
+        /// <summary>
+        /// A running download with ignoreCache loads new data, a call with or without ignoreCache uses its result
+        /// </summary>
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task CachedHttpRuleProvider_SecondCallWhileDownloadingWithIgnoreCache_DownloadsOnce(bool ignoreCache)
+        {
+            var httpMessageHandler = new GatedHttpMessageHandler();
+            using var httpClient = new HttpClient(httpMessageHandler);
+            var ruleProvider = CreateCachedHttpRuleProvider(httpClient);
+
+            var firstBuild = ruleProvider.BuildAsync(ignoreCache: true);
+            await httpMessageHandler.FirstRequestReceived;
+            var secondBuild = ruleProvider.BuildAsync(ignoreCache: ignoreCache);
+
+            Assert.IsFalse(secondBuild.IsCompleted);
+
+            httpMessageHandler.Release();
+            await Task.WhenAll(firstBuild, secondBuild);
+
+            Assert.AreEqual(1, httpMessageHandler.RequestCount);
+            AssertRulesAreLoaded(ruleProvider);
+        }
+
+        /// <summary>
+        /// The calls that wait for a download that does not finish get its exception, they do not download one after another
+        /// </summary>
+        [TestMethod]
+        [Timeout(60000)]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task BuildAsync_RunningDownloadTimesOut_WaitingCallsGetItsException(bool useCachedHttpRuleProvider)
+        {
+            //The gate is never released, the requests end with the timeout of the HttpClient
+            var httpMessageHandler = new GatedHttpMessageHandler();
+            using var httpClient = new HttpClient(httpMessageHandler) { Timeout = TimeSpan.FromMilliseconds(500) };
+            using var simpleHttpRuleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            IRuleProvider ruleProvider = useCachedHttpRuleProvider ? CreateCachedHttpRuleProvider(httpClient) : simpleHttpRuleProvider;
+
+            var firstBuild = ruleProvider.BuildAsync();
+            await httpMessageHandler.FirstRequestReceived;
+            var waitingBuilds = new[] { ruleProvider.BuildAsync(), ruleProvider.BuildAsync(), ruleProvider.BuildAsync() };
+
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => firstBuild);
+            foreach (var waitingBuild in waitingBuilds)
+            {
+                Assert.AreSame(exception, await Assert.ThrowsExactlyAsync<RuleLoadException>(() => waitingBuild));
+            }
+
+            Assert.AreEqual(1, httpMessageHandler.RequestCount);
         }
 
         [TestMethod]

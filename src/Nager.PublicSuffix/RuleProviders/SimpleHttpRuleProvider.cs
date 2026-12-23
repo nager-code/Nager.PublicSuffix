@@ -22,6 +22,7 @@ namespace Nager.PublicSuffix.RuleProviders
         private readonly HttpClient _httpClient;
         private readonly bool _disposeHttpClient;
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;
+        private readonly BuildCoordinator _buildCoordinator = new();
 
         /// <summary>
         /// Simple Http RuleProvider<br/>
@@ -66,15 +67,17 @@ namespace Nager.PublicSuffix.RuleProviders
 
         /// <inheritdoc/>
         /// <remarks>
-        /// Every call downloads the list. A call while another call downloads the list does not start a second download,
-        /// it waits and uses the rules of the running download. If the running download fails, the call downloads the list itself.
+        /// A call downloads the list. A call while another call downloads the list does not start a second download,
+        /// it waits for the running download and gets its result: the new rules or the exception of the download.
+        /// A cancellation of the running call is not a result, the waiting call downloads the list itself in this case.
         /// If the list cannot be loaded, the rules of a previous successful call are kept.
         /// </remarks>
         public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            return base.RunBuildAsync(() => this.DownloadAsync(cancellationToken), useRulesOfRunningBuild: true, cancellationToken);
+            //Every download loads new data, a call during a running download uses its result
+            return this._buildCoordinator.RunAsync(() => this.DownloadAsync(cancellationToken), loadsNewData: true, cancellationToken);
         }
 
         private async Task DownloadAsync(CancellationToken cancellationToken)

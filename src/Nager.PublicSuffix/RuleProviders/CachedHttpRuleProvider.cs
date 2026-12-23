@@ -25,6 +25,7 @@ namespace Nager.PublicSuffix.RuleProviders
         private readonly ICacheProvider _cacheProvider;
         private readonly HttpClient _httpClient;
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;
+        private readonly BuildCoordinator _buildCoordinator = new();
 
         /// <summary>
         /// Returns the cache provider
@@ -101,16 +102,19 @@ namespace Nager.PublicSuffix.RuleProviders
         /// a cancellation while the cache is read ends with an <see cref="OperationCanceledException"/> and does not start a download.
         /// </para>
         /// <para>
-        /// A call while another call loads the rules does not start a second download, it waits and uses the rules of the running call.
-        /// If the running call fails, or if <paramref name="ignoreCache"/> is <c>true</c>, the call loads the rules itself after the running call.
+        /// A call while another call loads the rules does not start a second download or read the cache a second time.
+        /// It waits for the running call and gets its result: the new rules or the exception of the running call.
+        /// A call with <paramref name="ignoreCache"/> <c>true</c> only uses the result of a running call that also ignores the cache,
+        /// after a running call that may use the cache it downloads the list itself.
+        /// A cancellation of the running call is not a result, the waiting call loads the rules itself in this case.
         /// </para>
         /// </remarks>
         public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            //With ignoreCache the caller wants a new download, the running call can use the cache
-            return base.RunBuildAsync(() => this.LoadAsync(ignoreCache, cancellationToken), useRulesOfRunningBuild: !ignoreCache, cancellationToken);
+            //With ignoreCache the caller wants a new download, a running call without ignoreCache can use the cache
+            return this._buildCoordinator.RunAsync(() => this.LoadAsync(ignoreCache, cancellationToken), loadsNewData: ignoreCache, cancellationToken);
         }
 
         private async Task LoadAsync(
