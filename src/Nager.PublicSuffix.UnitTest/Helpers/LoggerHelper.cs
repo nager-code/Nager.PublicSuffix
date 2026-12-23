@@ -11,6 +11,9 @@ namespace Nager.PublicSuffix.UnitTest.Helpers
         {
             var logger = new Mock<ILogger<T>>();
 
+            //The generated log methods of the library only write a message if the log level is enabled
+            logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+
             logger.Setup(x => x.Log(
                 It.IsAny<LogLevel>(),
                 It.IsAny<EventId>(),

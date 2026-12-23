@@ -14,7 +14,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// Simple Http RuleProvider
     /// </summary>
-    public class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
+    public sealed class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
     {
         private bool _disposed;
         private readonly string _dataFileUrl;
@@ -40,7 +40,7 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             this._logger = logger ?? new NullLogger<SimpleHttpRuleProvider>();
 
-            this._disposeHttpClient = httpClient == null;
+            this._disposeHttpClient = httpClient is null;
             this._httpClient = httpClient ?? new HttpClient();
 
             this._dataFileUrl = base.GetDataUrl(configuration);
@@ -48,26 +48,17 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
+        /// <remarks>Disposes the <see cref="HttpClient"/> only if the rule provider has created it</remarks>
         public void Dispose()
-        {
-            this.Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        /// <inheritdoc/>
-        protected virtual void Dispose(bool disposing)
         {
             if (this._disposed)
             {
                 return;
             }
 
-            if (disposing)
+            if (this._disposeHttpClient)
             {
-                if (this._disposeHttpClient)
-                {
-                    this._httpClient.Dispose();
-                }
+                this._httpClient.Dispose();
             }
 
             this._disposed = true;
@@ -78,18 +69,27 @@ namespace Nager.PublicSuffix.RuleProviders
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
         {
-            this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+            RuleProviderLog.DownloadStarted(this._logger, this._dataFileUrl);
 
             try
             {
                 await HttpRuleDownloader.DownloadAsync(this._httpClient, this._dataFileUrl, this.BuildFromResponseAsync, cancellationToken).ConfigureAwait(false);
             }
-            catch (RuleLoadException exception)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                //A cancellation by the caller is not a failure of the download, it is not logged
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
-
+                //A cancellation by the caller is not a failure of the download
                 throw;
+            }
+            catch (Exception exception)
+            {
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
+
+                if (exception is RuleLoadException)
+                {
+                    throw;
+                }
+
+                throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
             }
         }
 

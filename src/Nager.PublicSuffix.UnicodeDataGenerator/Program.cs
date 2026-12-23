@@ -8,7 +8,8 @@ using System.Text.RegularExpressions;
 //
 //   version            The Unicode version, for example 18.0.0. The default is the latest version.
 //   --data-directory   A directory with the files of the Unicode Character Database, a file that is missing is downloaded into it.
-//                      Without this option the files are downloaded into a temporary directory.
+//                      Without this option the files are downloaded into a new temporary directory that only the user can access,
+//                      it is deleted at the end.
 
 const string PublicUrl = "https://www.unicode.org/Public";
 
@@ -51,68 +52,83 @@ if (version == null)
 
 Console.WriteLine($"Unicode version {version}");
 
-dataDirectory ??= Path.Combine(Path.GetTempPath(), $"unicode-{version}");
+// A fixed directory in the temp directory can be created by another user of the computer before, its files would become part of the tables.
+// The new directory has a random name and only the user can access it on Linux and macOS.
+var temporaryDataDirectory = dataDirectory == null ? Directory.CreateTempSubdirectory($"unicode-{version}-") : null;
+dataDirectory ??= temporaryDataDirectory!.FullName;
 Directory.CreateDirectory(dataDirectory);
 
-var files = new Dictionary<string, string>
+try
 {
-    ["IdnaMappingTable.txt"] = "idna/IdnaMappingTable.txt",
-    ["IdnaTestV2.txt"] = "idna/IdnaTestV2.txt",
-    ["UnicodeData.txt"] = "ucd/UnicodeData.txt",
-    ["DerivedNormalizationProps.txt"] = "ucd/DerivedNormalizationProps.txt",
-    ["NormalizationTest.txt"] = "ucd/NormalizationTest.txt",
-    ["DerivedBidiClass.txt"] = "ucd/extracted/DerivedBidiClass.txt",
-    ["DerivedJoiningType.txt"] = "ucd/extracted/DerivedJoiningType.txt",
-};
-
-foreach (var file in files)
+    return await GenerateAsync(httpClient, repositoryDirectory, dataDirectory, version);
+}
+finally
 {
-    var filePath = Path.Combine(dataDirectory, file.Key);
-    if (!File.Exists(filePath))
-    {
-        var url = $"{PublicUrl}/{version}/{file.Value}";
-        Console.WriteLine($"Download {url}");
-        await File.WriteAllBytesAsync(filePath, await httpClient.GetByteArrayAsync(url));
-    }
-
-    // A file of another version must not be mixed into the tables
-    var head = string.Join('\n', File.ReadLines(filePath).Take(12));
-    if (file.Key != "UnicodeData.txt" && !head.Contains(version))
-    {
-        Console.Error.WriteLine($"{filePath} does not belong to Unicode {version}");
-        return 1;
-    }
+    temporaryDataDirectory?.Delete(recursive: true);
 }
 
-var unicodeData = UnicodeFiles.Read(dataDirectory);
-
-var libraryDirectory = Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix", "Unicode");
-var testDataDirectory = Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix.UnitTest", "UnicodeData");
-Directory.CreateDirectory(libraryDirectory);
-Directory.CreateDirectory(testDataDirectory);
-
-Write(Path.Combine(libraryDirectory, "IdnaData.cs"), TableWriter.CreateIdnaData(unicodeData, version));
-Write(Path.Combine(libraryDirectory, "NormalizationData.cs"), TableWriter.CreateNormalizationData(unicodeData, version));
-
-foreach (var testFile in new[] { "IdnaTestV2.txt", "NormalizationTest.txt" })
+static async Task<int> GenerateAsync(HttpClient httpClient, string repositoryDirectory, string dataDirectory, string version)
 {
-    File.Copy(Path.Combine(dataDirectory, testFile), Path.Combine(testDataDirectory, testFile), overwrite: true);
-    Console.WriteLine($"Copied {testFile}");
-}
-
-// The documentation names the version of the tables
-foreach (var readMePath in new[] { Path.Combine(repositoryDirectory, "README.md"), Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix", "README.md") })
-{
-    var text = File.ReadAllText(readMePath);
-    var updatedText = Regex.Replace(text, @"Unicode \d+\.\d+\.\d+", $"Unicode {version}");
-    if (updatedText != text)
+    var files = new Dictionary<string, string>
     {
-        File.WriteAllText(readMePath, updatedText);
-        Console.WriteLine($"Updated {readMePath}");
-    }
-}
+        ["IdnaMappingTable.txt"] = "idna/IdnaMappingTable.txt",
+        ["IdnaTestV2.txt"] = "idna/IdnaTestV2.txt",
+        ["UnicodeData.txt"] = "ucd/UnicodeData.txt",
+        ["DerivedNormalizationProps.txt"] = "ucd/DerivedNormalizationProps.txt",
+        ["NormalizationTest.txt"] = "ucd/NormalizationTest.txt",
+        ["DerivedBidiClass.txt"] = "ucd/extracted/DerivedBidiClass.txt",
+        ["DerivedJoiningType.txt"] = "ucd/extracted/DerivedJoiningType.txt",
+    };
 
-return 0;
+    foreach (var file in files)
+    {
+        var filePath = Path.Combine(dataDirectory, file.Key);
+        if (!File.Exists(filePath))
+        {
+            var url = $"{PublicUrl}/{version}/{file.Value}";
+            Console.WriteLine($"Download {url}");
+            await File.WriteAllBytesAsync(filePath, await httpClient.GetByteArrayAsync(url));
+        }
+
+        // A file of another version must not be mixed into the tables
+        var head = string.Join('\n', File.ReadLines(filePath).Take(12));
+        if (file.Key != "UnicodeData.txt" && !head.Contains(version))
+        {
+            Console.Error.WriteLine($"{filePath} does not belong to Unicode {version}");
+            return 1;
+        }
+    }
+
+    var unicodeData = UnicodeFiles.Read(dataDirectory);
+
+    var libraryDirectory = Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix", "Unicode");
+    var testDataDirectory = Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix.UnitTest", "UnicodeData");
+    Directory.CreateDirectory(libraryDirectory);
+    Directory.CreateDirectory(testDataDirectory);
+
+    Write(Path.Combine(libraryDirectory, "IdnaData.cs"), TableWriter.CreateIdnaData(unicodeData, version));
+    Write(Path.Combine(libraryDirectory, "NormalizationData.cs"), TableWriter.CreateNormalizationData(unicodeData, version));
+
+    foreach (var testFile in new[] { "IdnaTestV2.txt", "NormalizationTest.txt" })
+    {
+        File.Copy(Path.Combine(dataDirectory, testFile), Path.Combine(testDataDirectory, testFile), overwrite: true);
+        Console.WriteLine($"Copied {testFile}");
+    }
+
+    // The documentation names the version of the tables
+    foreach (var readMePath in new[] { Path.Combine(repositoryDirectory, "README.md"), Path.Combine(repositoryDirectory, "src", "Nager.PublicSuffix", "README.md") })
+    {
+        var text = File.ReadAllText(readMePath);
+        var updatedText = Regex.Replace(text, @"Unicode \d+\.\d+\.\d+", $"Unicode {version}");
+        if (updatedText != text)
+        {
+            File.WriteAllText(readMePath, updatedText);
+            Console.WriteLine($"Updated {readMePath}");
+        }
+    }
+
+    return 0;
+}
 
 static void Write(string filePath, string content)
 {

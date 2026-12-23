@@ -6,7 +6,7 @@ namespace Nager.PublicSuffix
     /// <summary>
     /// Domain Info
     /// </summary>
-    public class DomainInfo
+    public sealed class DomainInfo
     {
         /// <summary>
         /// Domain Name without the TLD<para />
@@ -66,20 +66,14 @@ namespace Nager.PublicSuffix
             string fullyQualifiedDomainName,
             TldRule tldRule)
         {
-            if (fullyQualifiedDomainName == null)
-            {
-                throw new ArgumentNullException(nameof(fullyQualifiedDomainName));
-            }
+            ArgumentNullException.ThrowIfNull(fullyQualifiedDomainName);
 
             if (fullyQualifiedDomainName.Length == 0)
             {
                 throw new ArgumentException("The fully qualified domain name is empty", nameof(fullyQualifiedDomainName));
             }
 
-            if (tldRule == null)
-            {
-                throw new ArgumentNullException(nameof(tldRule));
-            }
+            ArgumentNullException.ThrowIfNull(tldRule);
 
             //For a wildcard exception rule the public suffix is the rule without its left-most label
             var publicSuffixLabelCount = tldRule.LabelCount;
