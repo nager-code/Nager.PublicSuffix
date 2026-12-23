@@ -1058,6 +1058,50 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             VerifyLogEvent(logger, Microsoft.Extensions.Logging.LogLevel.Error, 5, "DownloadFailed", DefaultDataUrl);
         }
 
+        /// <summary>
+        /// The log entry of a failed download contains the exception of the download, not the <see cref="RuleLoadException"/> that reports it
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadThrows_LogsExceptionOfDownload()
+        {
+            var downloadException = new HttpRequestException("No network");
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithException(downloadException));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd);
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken));
+
+            Assert.AreSame(downloadException, exception.InnerException);
+            VerifyLoggedException(logger, 5, downloadException);
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_DownloadThrowsAndCacheExpired_LogsExceptionOfDownload()
+        {
+            var downloadException = new HttpRequestException("No network");
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithException(downloadException));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd) { IsExpired = true };
+            await cacheProvider.SetAsync(RuleData);
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+            await ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken);
+
+            Assert.IsNotNull(ruleProvider.GetDomainDataStructure());
+            VerifyLoggedException(logger, 6, downloadException);
+        }
+
+        private static void VerifyLoggedException<T>(Mock<Microsoft.Extensions.Logging.ILogger<T>> logger, int eventId, Exception exception)
+        {
+            logger.Verify(x => x.Log(
+                It.IsAny<Microsoft.Extensions.Logging.LogLevel>(),
+                It.Is<Microsoft.Extensions.Logging.EventId>(id => id.Id == eventId),
+                It.IsAny<It.IsAnyType>(),
+                exception,
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once());
+        }
+
         private static void VerifyLogEvent<T>(Mock<Microsoft.Extensions.Logging.ILogger<T>> logger, Microsoft.Extensions.Logging.LogLevel logLevel, int eventId, string eventName, string url)
         {
             logger.Verify(x => x.Log(
