@@ -23,7 +23,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
     /// The <see cref="Uri"/> class only decides where the host of an url is, an url that it does not accept is invalid.
     /// </para>
     /// </remarks>
-    public class DomainNormalizer : IDomainNormalizer
+    public sealed class DomainNormalizer : IDomainNormalizer
     {
         /// <inheritdoc/>
         public bool TryNormalize(

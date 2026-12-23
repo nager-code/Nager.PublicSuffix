@@ -10,27 +10,27 @@ namespace Nager.PublicSuffix.Models
     /// <summary>
     /// TldRule
     /// </summary>
-    public class TldRule : IEquatable<TldRule>
+    public sealed class TldRule : IEquatable<TldRule>
     {
         /// <summary>
         /// Name
         /// </summary>
-        public string Name { get; private set; }
+        public string Name { get; }
 
         /// <summary>
         /// Type
         /// </summary>
-        public TldRuleType Type { get; private set; }
+        public TldRuleType Type { get; }
 
         /// <summary>
         /// LabelCount
         /// </summary>
-        public int LabelCount { get; private set; }
+        public int LabelCount { get; }
 
         /// <summary>
         /// Division
         /// </summary>
-        public TldRuleDivision Division { get; private set; }
+        public TldRuleDivision Division { get; }
 
         /// <summary>
         /// TldRule
@@ -39,6 +39,7 @@ namespace Nager.PublicSuffix.Models
         /// A wildcard is only valid as the complete left-most label (<c>*.foo</c>),
         /// <c>bar.*.foo</c>, <c>*.*.foo</c> and <c>*bar.foo</c> are not valid rules of the Public Suffix List.
         /// An exception rule excepts a domain from a wildcard rule (<c>!www.ck</c> for <c>*.ck</c>), it has at least two labels and no wildcard.
+        /// A rule is not longer than a domain (253 characters, the exclamation mark of an exception rule is not counted).
         /// <para>
         /// The rule is converted to the canonical form of a domain with the mapping of IDNA (UTS #46), the same mapping as for a domain:
         /// a label in punycode is decoded (<c>xn--55qx5d.cn</c> becomes <c>公司.cn</c>), upper case becomes lower case,
@@ -51,7 +52,7 @@ namespace Nager.PublicSuffix.Models
         /// <exception cref="ArgumentException">The rule is empty</exception>
         /// <exception cref="FormatException">
         /// The rule contains an empty label, an invalid character or a wildcard that is not valid,
-        /// or it is an exception rule with only one label or with a wildcard,
+        /// it is longer than 253 characters or it is an exception rule with only one label or with a wildcard,
         /// or a label contains invalid punycode or a character that IDNA does not allow
         /// </exception>
         public TldRule(string ruleData, TldRuleDivision division = TldRuleDivision.Unknown)
@@ -65,6 +66,13 @@ namespace Nager.PublicSuffix.Models
 
             //The exception marker is not part of the left-most label, "!" and "!.com" have an empty label
             var isExceptionRule = ruleData[0] == '!';
+
+            //A rule that is longer than a domain never matches, such data is not a public suffix list
+            var ruleLength = isExceptionRule ? ruleData.Length - 1 : ruleData.Length;
+            if (ruleLength > DomainNormalizerHelper.MaximumDomainLength)
+            {
+                throw new FormatException($"Rule is longer than {DomainNormalizerHelper.MaximumDomainLength} characters");
+            }
 
             var labelCount = 0;
             var labelStart = isExceptionRule ? 1 : 0;
@@ -248,16 +256,24 @@ namespace Nager.PublicSuffix.Models
             }
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// The rule as it is written in the list, an exception rule with the exclamation mark (<c>!www.ck</c>)
+        /// </summary>
+        /// <remarks><c>new TldRule(rule.ToString())</c> creates the same rule.</remarks>
         public override string ToString()
         {
+            if (this.Type == TldRuleType.WildcardException)
+            {
+                return $"!{this.Name}";
+            }
+
             return this.Name;
         }
 
         /// <inheritdoc />
         public bool Equals(TldRule? other)
         {
-            if (other == null)
+            if (other is null)
             {
                 return false;
             }
@@ -269,32 +285,14 @@ namespace Nager.PublicSuffix.Models
         /// <inheritdoc />
         public override bool Equals(object? obj)
         {
-            if (obj is null)
-            {
-                return false;
-            }
-
-            if (ReferenceEquals(this, obj))
-            {
-                return true;
-            }
-
-            if (obj.GetType() != this.GetType())
-            {
-                return false;
-            }
-
-            return this.Equals((TldRule)obj);
+            //The class is sealed, a derived type with other values cannot exist
+            return obj is TldRule tldRule && this.Equals(tldRule);
         }
 
         /// <inheritdoc />
         public override int GetHashCode()
         {
-            if (this.Name == null)
-            {
-                return 0;
-            }
-
+            //The constructor always sets the name
             return this.Name.GetHashCode();
         }
     }

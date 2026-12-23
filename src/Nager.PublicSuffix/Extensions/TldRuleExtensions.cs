@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Nager.PublicSuffix.Models;
@@ -20,36 +20,28 @@ namespace Nager.PublicSuffix.Extensions
             var rulesData = new StringBuilder();
             foreach (var division in rules.GroupBy(rule => rule.Division))
             {
-                switch (division.Key)
+                //The rules of an unknown division have no marker
+                rulesData.Append(division.Key switch
                 {
-                    case TldRuleDivision.ICANN:
-                        rulesData.Append("\n// ===BEGIN ICANN DOMAINS===\n");
-                        break;
-                    case TldRuleDivision.Private:
-                        rulesData.Append("\n// ===BEGIN PRIVATE DOMAINS===\n");
-                        break;
-                }
+                    TldRuleDivision.ICANN => "\n// ===BEGIN ICANN DOMAINS===\n",
+                    TldRuleDivision.Private => "\n// ===BEGIN PRIVATE DOMAINS===\n",
+                    _ => string.Empty
+                });
 
                 foreach (var rule in division)
                 {
                     rulesData.Append("\n");
 
-                    if (rule.Type == TldRuleType.WildcardException)
-                    {
-                        rulesData.Append("!");
-                    }
-                    rulesData.Append(rule.Name);
+                    //An exception rule starts with the exclamation mark
+                    rulesData.Append(rule.ToString());
                 }
             
-                switch (division.Key)
+                rulesData.Append(division.Key switch
                 {
-                    case TldRuleDivision.ICANN:
-                        rulesData.Append("\n// ===END ICANN DOMAINS===\n");
-                        break;
-                    case TldRuleDivision.Private:
-                        rulesData.Append("\n// ===END PRIVATE DOMAINS===\n");
-                        break;
-                }
+                    TldRuleDivision.ICANN => "\n// ===END ICANN DOMAINS===\n",
+                    TldRuleDivision.Private => "\n// ===END PRIVATE DOMAINS===\n",
+                    _ => string.Empty
+                });
             }
 
             return rulesData.ToString();
