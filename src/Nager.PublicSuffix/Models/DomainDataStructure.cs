@@ -7,7 +7,7 @@ namespace Nager.PublicSuffix.Models
     /// <summary>
     /// Represents a tree of Top Level Domains (TLD)
     /// </summary>
-    public class DomainDataStructure
+    public sealed class DomainDataStructure
     {
         //Most nodes of the tree are leaves, the dictionary is therefore only created when it is needed
         private Dictionary<string, DomainDataStructure>? _nested;
@@ -27,7 +27,7 @@ namespace Nager.PublicSuffix.Models
         /// </summary>
         public Dictionary<string, DomainDataStructure> Nested
         {
-            get { return this._nested ??= new Dictionary<string, DomainDataStructure>(); }
+            get { return this._nested ??= []; }
             set { this._nested = value; }
         }
 
@@ -58,7 +58,7 @@ namespace Nager.PublicSuffix.Models
         {
             get
             {
-                if (this._nested == null)
+                if (this._nested is null)
                 {
                     return [];
                 }
@@ -74,7 +74,7 @@ namespace Nager.PublicSuffix.Models
             string domain,
             [NotNullWhen(true)] out DomainDataStructure? nested)
         {
-            if (this._nested == null)
+            if (this._nested is null)
             {
                 nested = null;
                 return false;

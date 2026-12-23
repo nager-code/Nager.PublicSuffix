@@ -21,11 +21,11 @@ async Task DemoCachedHttpRuleProviderAsync()
     var ruleProviderLogger = loggerFactory.CreateLogger<CachedHttpRuleProvider>();
 
     IConfiguration configuration = new ConfigurationBuilder()
-        .AddInMemoryCollection(new List<KeyValuePair<string, string?>>
-        {
+        .AddInMemoryCollection(
+        [
             new("Nager:PublicSuffix:DataUrl", "https://publicsuffix.org/list/public_suffix_list.dat"),
             //new("Nager:PublicSuffix:TldRuleDivisionFilter", "ICANNOnly"),
-        })
+        ])
         .Build();
 
     using var httpClient = new HttpClient();
@@ -78,8 +78,8 @@ async Task CheckAsync(IRuleProvider ruleProvider)
         Console.WriteLine("------------------------------------------------");
     }
 
-    var validDomains = new[] { "www.google.com", "amazon.com", "microsoft.de", "mail.google.com", "microsoft.de." };
-    var invalidDomains = new[] { "www", "uk", "co.uk", ".", "test@test.com" };
+    string[] validDomains = ["www.google.com", "amazon.com", "microsoft.de", "mail.google.com", "microsoft.de."];
+    string[] invalidDomains = ["www", "uk", "co.uk", ".", "test@test.com"];
 
     foreach (var validDomain in validDomains)
     {

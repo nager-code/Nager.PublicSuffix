@@ -39,7 +39,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [TestMethod]
         public void Constructor_WithoutDomainDataStructure_ThrowsArgumentNullException()
         {
-            Assert.ThrowsExactly<ArgumentNullException>(() => new StaticRuleProvider((DomainDataStructure)null));
+            var exception = Assert.ThrowsExactly<ArgumentNullException>(() => new StaticRuleProvider((DomainDataStructure)null));
+
+            Assert.AreEqual("domainDataStructure", exception.ParamName);
         }
 
         [TestMethod]

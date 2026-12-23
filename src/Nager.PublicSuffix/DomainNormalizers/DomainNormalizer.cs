@@ -27,7 +27,7 @@ namespace Nager.PublicSuffix.DomainNormalizers
     /// in the notation of the input.
     /// </para>
     /// </remarks>
-    public class DomainNormalizer : IDomainNormalizer
+    public sealed class DomainNormalizer : IDomainNormalizer
     {
         private readonly bool _checkDnsLengthLimits;
 
@@ -51,11 +51,6 @@ namespace Nager.PublicSuffix.DomainNormalizers
         {
             this._checkDnsLengthLimits = checkDnsLengthLimits;
         }
-
-        /// <summary>
-        /// True if the length limits of the DNS are checked, the <see cref="DomainParser"/> applies them also to the host of an <see cref="Uri"/>
-        /// </summary>
-        internal bool ChecksDnsLengthLimits => this._checkDnsLengthLimits;
 
         /// <inheritdoc/>
         public bool TryNormalize(

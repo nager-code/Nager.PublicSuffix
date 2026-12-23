@@ -14,11 +14,13 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// Get a reader for the data in the cache
         /// </summary>
         /// <remarks>
-        /// The expiration of the cache is not checked, use <see cref="ICacheProvider.IsCacheValid"/> for this.
+        /// The expiration of the cache is not checked, use <see cref="ICacheProvider.IsCacheValidAsync"/> for this.
         /// The <see cref="CachedHttpRuleProvider"/> uses the expired data if the download fails and no rules are loaded yet.
         /// </remarks>
+        /// <param name="cancellationToken">Token to cancel the operation.</param>
         /// <returns>Returns null if no data is in the cache</returns>
-        Task<TextReader?> GetReaderAsync();
+        /// <exception cref="System.OperationCanceledException">The operation was canceled via <paramref name="cancellationToken"/>.</exception>
+        Task<TextReader?> GetReaderAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Store the data of the reader in the cache
