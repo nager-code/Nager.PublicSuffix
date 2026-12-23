@@ -40,7 +40,7 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             this._logger = logger ?? new NullLogger<SimpleHttpRuleProvider>();
 
-            this._disposeHttpClient = httpClient == null;
+            this._disposeHttpClient = httpClient is null;
             this._httpClient = httpClient ?? new HttpClient();
 
             this._dataFileUrl = base.GetDataUrl(configuration);

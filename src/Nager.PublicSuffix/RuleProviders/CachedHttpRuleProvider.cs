@@ -133,7 +133,7 @@ namespace Nager.PublicSuffix.RuleProviders
             }
             catch (Exception exception)
             {
-                var useExpiredCache = ignoreCache == false && cacheIsUnusable == false && base.GetDomainDataStructure() == null;
+                var useExpiredCache = ignoreCache == false && cacheIsUnusable == false && base.GetDomainDataStructure() is null;
                 if (useExpiredCache && await this.TryBuildFromExpiredCacheAsync(cancellationToken).ConfigureAwait(false))
                 {
                     RuleProviderLog.ExpiredCacheUsed(this._logger, this._dataFileUrl, exception);
@@ -187,7 +187,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 {
                     //The rules are parsed directly from the cache, the public suffix list is never completely in memory
                     using var cacheReader = await streamingCacheProvider.GetReaderAsync(cancellationToken).ConfigureAwait(false);
-                    if (cacheReader == null)
+                    if (cacheReader is null)
                     {
                         return false;
                     }

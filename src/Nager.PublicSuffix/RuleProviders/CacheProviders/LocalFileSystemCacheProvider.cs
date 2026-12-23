@@ -60,7 +60,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 this._timeToLive = TimeSpan.FromDays(1);
             }
 
-            this._createDirectory = cachePath == null;
+            this._createDirectory = cachePath is null;
             this._cacheFilePath = Path.Combine(cachePath ?? GetDefaultCachePath(), cacheFileName);
         }
 

@@ -46,7 +46,7 @@ namespace Nager.PublicSuffix.RuleParsers
                 }
 
                 var tldRule = this.ParseLine(data.AsSpan(lineStart, lineLength), ref activeDivision);
-                if (tldRule != null)
+                if (tldRule is not null)
                 {
                     yield return tldRule;
                 }
@@ -68,7 +68,7 @@ namespace Nager.PublicSuffix.RuleParsers
             foreach (var line in lines)
             {
                 var tldRule = this.ParseLine(line.AsSpan(), ref activeDivision);
-                if (tldRule != null)
+                if (tldRule is not null)
                 {
                     yield return tldRule;
                 }
@@ -130,7 +130,7 @@ namespace Nager.PublicSuffix.RuleParsers
 
                 //The last line does not have to end with a newline
                 var lastTldRule = this.ParseLine(buffer.AsSpan(0, bufferedLength), ref activeDivision);
-                if (lastTldRule != null)
+                if (lastTldRule is not null)
                 {
                     ruleHandler(lastTldRule);
                     ruleCount++;
@@ -161,7 +161,7 @@ namespace Nager.PublicSuffix.RuleParsers
                 }
 
                 var tldRule = this.ParseLine(data.Slice(consumedLength, lineLength), ref activeDivision);
-                if (tldRule != null)
+                if (tldRule is not null)
                 {
                     ruleHandler(tldRule);
                     ruleCount++;

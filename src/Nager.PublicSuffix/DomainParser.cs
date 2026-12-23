@@ -33,7 +33,7 @@ namespace Nager.PublicSuffix
         public DomainInfo? Parse(Uri fullyQualifiedDomainName)
         {
             // Only an absolute uri has a host
-            if (fullyQualifiedDomainName == null || !fullyQualifiedDomainName.IsAbsoluteUri)
+            if (fullyQualifiedDomainName is null || !fullyQualifiedDomainName.IsAbsoluteUri)
             {
                 return null;
             }
@@ -96,7 +96,7 @@ namespace Nager.PublicSuffix
             }
 
             // An own domain normalizer can return true without a result
-            if (normalizedDomain == null || labels == null)
+            if (normalizedDomain is null || labels is null)
             {
                 return null;
             }
@@ -137,7 +137,7 @@ namespace Nager.PublicSuffix
 
             // The rule provider can load new rules at any time, the rules of the parsed domain decide whether its top level domain is part of the list
             var parsedDomainInfo = this.ParseDomain(fullyQualifiedDomainName, out var isDefaultRule);
-            if (parsedDomainInfo == null)
+            if (parsedDomainInfo is null)
             {
                 return false;
             }
@@ -170,30 +170,30 @@ namespace Nager.PublicSuffix
         {
             isDefaultRule = false;
 
-            if (domain == null)
+            if (domain is null)
             {
                 return null;
             }
 
             // An empty label is not allowed, for example "sub..example.com"
-            if (parts == null || parts.Count == 0 || ContainsEmptyLabel(parts))
+            if (parts is null || parts.Count == 0 || ContainsEmptyLabel(parts))
             {
                 return null;
             }
 
             var domainDataStructure = this._ruleProvider.GetDomainDataStructure();
-            if (domainDataStructure == null)
+            if (domainDataStructure is null)
             {
                 throw new InvalidOperationException("The rules are not loaded, call BuildAsync of the rule provider first");
             }
 
-            if (domainDataStructure.TldRule == null)
+            if (domainDataStructure.TldRule is null)
             {
                 throw new InvalidOperationException("The DomainDataStructure of the rule provider has no rule at its root, the root requires the rule *");
             }
 
             var winningRule = FindWinningRule(parts, 0, domainDataStructure, null);
-            if (winningRule == null)
+            if (winningRule is null)
             {
                 return null;
             }
@@ -262,7 +262,7 @@ namespace Nager.PublicSuffix
             TldRule? winningRule)
         {
             var tldRule = domainDataStructure.TldRule;
-            if (tldRule != null && (winningRule == null || PrevailsOver(tldRule, winningRule)))
+            if (tldRule is not null && (winningRule is null || PrevailsOver(tldRule, winningRule)))
             {
                 winningRule = tldRule;
             }
