@@ -20,15 +20,13 @@ namespace Nager.PublicSuffix.Extensions
             var rulesData = new StringBuilder();
             foreach (var division in rules.GroupBy(rule => rule.Division))
             {
-                switch (division.Key)
+                //The rules of an unknown division have no marker
+                rulesData.Append(division.Key switch
                 {
-                    case TldRuleDivision.ICANN:
-                        rulesData.Append("\n// ===BEGIN ICANN DOMAINS===\n");
-                        break;
-                    case TldRuleDivision.Private:
-                        rulesData.Append("\n// ===BEGIN PRIVATE DOMAINS===\n");
-                        break;
-                }
+                    TldRuleDivision.ICANN => "\n// ===BEGIN ICANN DOMAINS===\n",
+                    TldRuleDivision.Private => "\n// ===BEGIN PRIVATE DOMAINS===\n",
+                    _ => string.Empty
+                });
 
                 foreach (var rule in division)
                 {
@@ -41,15 +39,12 @@ namespace Nager.PublicSuffix.Extensions
                     rulesData.Append(rule.Name);
                 }
             
-                switch (division.Key)
+                rulesData.Append(division.Key switch
                 {
-                    case TldRuleDivision.ICANN:
-                        rulesData.Append("\n// ===END ICANN DOMAINS===\n");
-                        break;
-                    case TldRuleDivision.Private:
-                        rulesData.Append("\n// ===END PRIVATE DOMAINS===\n");
-                        break;
-                }
+                    TldRuleDivision.ICANN => "\n// ===END ICANN DOMAINS===\n",
+                    TldRuleDivision.Private => "\n// ===END PRIVATE DOMAINS===\n",
+                    _ => string.Empty
+                });
             }
 
             return rulesData.ToString();
