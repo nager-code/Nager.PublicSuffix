@@ -206,7 +206,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 return await base.CreateDomainDataStructureAsync(reader, this._tldRuleDivisionFilter, cancellationToken).ConfigureAwait(false);
             }
             //An OperationCanceledException is not caught, a canceled read of the cache must not start a download
-            catch (Exception exception) when (exception is RuleLoadException || exception is IOException || exception is UnauthorizedAccessException)
+            catch (Exception exception) when (exception is RuleLoadException or IOException or UnauthorizedAccessException)
             {
                 this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the cache");
 
@@ -256,7 +256,7 @@ namespace Nager.PublicSuffix.RuleProviders
                     //The download is complete, the timeout of the download does not apply to the cache
                     await this._cacheProvider.SetAsync(ruleData, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
                     //The rules are loaded, a failure of the cache must not make them unusable
                     this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
@@ -294,7 +294,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 {
                     await cacheProvider.SetAsync(validatingReader, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (!validatingReader.HasFailed && (exception is IOException || exception is UnauthorizedAccessException))
+                catch (Exception exception) when (!validatingReader.HasFailed && (exception is IOException or UnauthorizedAccessException))
                 {
                     //The download is intact, a failure of the cache must not make the rules unusable
                     this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");

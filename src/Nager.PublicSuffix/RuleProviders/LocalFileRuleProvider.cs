@@ -64,7 +64,7 @@ namespace Nager.PublicSuffix.RuleProviders
                     throw new RuleLoadException($"The rule file {this._filePath} does not contain a rule");
                 }
             }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 //A missing file is a FileNotFoundException or DirectoryNotFoundException, both are an IOException
                 throw new RuleLoadException($"Cannot load the rule file {this._filePath}. {exception.Message}", exception);
