@@ -14,7 +14,6 @@ namespace Nager.PublicSuffix
     {
         private readonly IRuleProvider _ruleProvider;
         private readonly IDomainNormalizer _domainNormalizer;
-        private readonly bool _hasOwnDomainNormalizer;
 
         /// <summary>
         /// Creates and initializes a DomainParser
@@ -31,9 +30,6 @@ namespace Nager.PublicSuffix
         {
             this._ruleProvider = ruleProvider ?? throw new ArgumentNullException(nameof(ruleProvider));
             this._domainNormalizer = domainNormalizer ?? new DomainNormalizer();
-
-            //A derived class can implement the interface again, only the DomainNormalizer itself is handled like the default
-            this._hasOwnDomainNormalizer = this._domainNormalizer.GetType() != typeof(DomainNormalizer);
         }
 
         /// <inheritdoc/>
@@ -51,33 +47,9 @@ namespace Nager.PublicSuffix
                 return null;
             }
 
-            // An own domain normalizer decides about the host like about the input of Parse(string)
-            if (this._hasOwnDomainNormalizer)
-            {
-                return this.ParseDomain(host, out _);
-            }
-
-            // A trailing dot marks a fully qualified domain name, it is not part of the domain (same handling as for a string)
-            // The Uri class splits the host at the label separators of IDNA but keeps them in the host
-            var partlyNormalizedDomain = DomainNormalizerHelper.RemoveTrailingDot(DomainNormalizerHelper.ReplaceUnicodeLabelSeparators(host));
-            if (partlyNormalizedDomain.Length > DomainNormalizerHelper.MaximumDomainLength)
-            {
-                return null;
-            }
-
-            // The Uri class accepts characters in a host that are not valid in a label, for example a no-break space
-            if (!DomainNormalizerHelper.ContainsOnlyLabelCharacters(partlyNormalizedDomain))
-            {
-                return null;
-            }
-
-            // The host is converted to its canonical form with the mapping of IDNA, like the DomainNormalizer converts a domain
-            if (!DomainNormalizerHelper.TryMapDomain(partlyNormalizedDomain, out var mappedDomain, out var parts))
-            {
-                return null;
-            }
-
-            return this.GetDomainFromParts(mappedDomain, parts, out _);
+            // The domain normalizer decides about the host like about the input of Parse(string),
+            // the DomainNormalizer removes a trailing dot, checks the characters and the length and applies the mapping of IDNA
+            return this.ParseDomain(host, out _);
         }
 
         /// <inheritdoc/>

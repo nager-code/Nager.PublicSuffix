@@ -340,27 +340,34 @@ namespace Nager.PublicSuffix.UnitTest
         }
 
         /// <summary>
-        /// The DomainNormalizer of the library as second parameter is the same as the default, Parse(Uri) uses its own handling of the host
+        /// Parse(Uri) passes the host to the domain normalizer, the result is the same as for the host as input of Parse(string),
+        /// with the default and with the DomainNormalizer of the library as second parameter
         /// </summary>
-        [DataRow("https://sub.test.co.uk:8443/path?query=1")]
-        [DataRow("https://www.MÜNCHEN.co.uk/")]
-        [DataRow("https://www.xn--mnchen-3ya.co.uk./")]
-        [DataRow("https://example.co.uk/")]
-        [DataRow("https://co.uk/")]
-        [DataRow("https://localhost/")]
-        [DataRow("https://127.0.0.1/")]
-        [DataRow("mailto:user@example.co.uk")]
+        [DataRow("https://sub.test.co.uk:8443/path?query=1", "sub.test.co.uk")]
+        [DataRow("https://www.MÜNCHEN.co.uk/", "www.MÜNCHEN.co.uk")]
+        [DataRow("https://www.xn--mnchen-3ya.co.uk./", "www.xn--mnchen-3ya.co.uk.")]
+        [DataRow("https://www.example\u3002co\uff0euk/", "www.example\u3002co\uff0euk")]
+        [DataRow("https://example.co.uk/", "example.co.uk")]
+        [DataRow("https://co.uk/", "co.uk")]
+        [DataRow("https://localhost/", "localhost")]
+        [DataRow("https://127.0.0.1/", "127.0.0.1")]
+        [DataRow("mailto:user@example.co.uk", "example.co.uk")]
         [TestMethod]
-        public void DomainParser_DomainNormalizerOfLibrary_ParseUriLikeDefault(string uri)
+        public void DomainParser_ParseUri_SameResultAsParseOfHost(string uri, string host)
         {
             var ruleProvider = new StaticRuleProvider(new List<TldRule> { new TldRule("uk"), new TldRule("co.uk") });
 
-            var expectedDomainInfo = new DomainParser(ruleProvider).Parse(new Uri(uri));
-            var domainInfo = new DomainParser(ruleProvider, new DomainNormalizer()).Parse(new Uri(uri));
+            var expectedDomainInfo = new DomainParser(ruleProvider).Parse(host);
 
-            Assert.AreEqual(expectedDomainInfo?.FullyQualifiedDomainName, domainInfo?.FullyQualifiedDomainName);
-            Assert.AreEqual(expectedDomainInfo?.RegistrableDomain, domainInfo?.RegistrableDomain);
-            Assert.AreEqual(expectedDomainInfo?.TopLevelDomain, domainInfo?.TopLevelDomain);
+            foreach (var domainParser in new[] { new DomainParser(ruleProvider), new DomainParser(ruleProvider, new DomainNormalizer()) })
+            {
+                var domainInfo = domainParser.Parse(new Uri(uri));
+
+                Assert.AreEqual(expectedDomainInfo?.FullyQualifiedDomainName, domainInfo?.FullyQualifiedDomainName);
+                Assert.AreEqual(expectedDomainInfo?.RegistrableDomain, domainInfo?.RegistrableDomain);
+                Assert.AreEqual(expectedDomainInfo?.TopLevelDomain, domainInfo?.TopLevelDomain);
+                Assert.AreEqual(expectedDomainInfo?.Subdomain, domainInfo?.Subdomain);
+            }
         }
 
         /// <summary>
