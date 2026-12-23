@@ -69,7 +69,7 @@ var domainInfo = domainParser.Parse("sub.test.co.uk");
 
 | Rule provider            | Source of the rules                                                   |
 | ------------------------ | --------------------------------------------------------------------- |
-| `SimpleHttpRuleProvider` | Downloads the list on every call of `BuildAsync`                      |
+| `SimpleHttpRuleProvider` | Downloads the list in `BuildAsync`, without a cache                   |
 | `CachedHttpRuleProvider` | Downloads the list and stores it in a cache, for example in a file    |
 | `LocalFileRuleProvider`  | Reads the list from a local file, no network access is required       |
 | `StaticRuleProvider`     | Uses the rules that you pass to the constructor, for example in tests |
@@ -176,7 +176,12 @@ await ruleProvider.BuildAsync(); //CachedHttpRuleProvider: downloads the list on
 await ruleProvider.BuildAsync(ignoreCache: true); //always downloads the list
 ```
 
-A call of `BuildAsync` while another call of the same rule provider downloads the list does not start a second download, it waits and uses the new rules (for example the start of the application and an update in the background). If the running call fails, or with `ignoreCache: true`, the waiting call loads the list itself afterwards.
+The `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` start no second download while a call of `BuildAsync` of the same instance is running, for example if several requests of a web application call `BuildAsync` at the same time. A call during a running call waits for it and gets its result: the new rules, or the `RuleLoadException` of the running call. The waiting calls of a failing download do not download the list one after another, a later call tries again.
+
+- A call with `ignoreCache: true` only uses the result of a running call that also ignores the cache. After a running call that may use the cache, it downloads the list itself.
+- If the running call is canceled via its token, a waiting call loads the list itself. The token of a waiting call only ends its wait.
+
+The `LocalFileRuleProvider`, the `StaticRuleProvider` and own rule providers that derive from `BaseRuleProvider` run every call of `BuildAsync`, also at the same time.
 
 ### Handle a Failure on Loading the Rules
 
@@ -439,7 +444,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
-| Calls of `BuildAsync` at the same time  | Every call downloaded the list, the downloads ran in parallel    | One download, the other calls wait and use its rules        |
+| Calls of `BuildAsync` at the same time  | Each call loaded the rules on its own, also in parallel          | A call of the http rule providers during a running call waits and gets its result, see [Update the Rules](#update-the-rules) |
 | Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
