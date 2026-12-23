@@ -8,7 +8,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// Static RuleProvider
     /// </summary>
-    public class StaticRuleProvider : BaseRuleProvider
+    public sealed class StaticRuleProvider : BaseRuleProvider
     {
         /// <summary>
         /// Static RuleProvider

@@ -29,7 +29,7 @@ namespace Nager.PublicSuffix.UnicodeDataGenerator
         public bool[] CompositionExclusion { get; } = new bool[CodePointCount];
 
         /// <summary>The canonical decomposition mapping of UnicodeData.txt, not recursively applied</summary>
-        public Dictionary<int, int[]> CanonicalDecomposition { get; } = new Dictionary<int, int[]>();
+        public Dictionary<int, int[]> CanonicalDecomposition { get; } = [];
 
         public static UnicodeFiles Read(string directory)
         {
