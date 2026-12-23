@@ -232,7 +232,7 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             if (this._cacheProvider is IStreamingCacheProvider streamingCacheProvider)
             {
-                await this.BuildFromResponseAsync(response, streamingCacheProvider, downloadToken).ConfigureAwait(false);
+                await this.BuildWhileStreamingIntoCacheAsync(response, streamingCacheProvider, downloadToken).ConfigureAwait(false);
                 return;
             }
 
@@ -265,7 +265,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// The rules are parsed while the response is written into the cache, the public suffix list is never completely in memory.
         /// The cache provider receives an exception instead of the end of the data if the data is not valid.
         /// </summary>
-        private async Task BuildFromResponseAsync(
+        private async Task BuildWhileStreamingIntoCacheAsync(
             HttpResponseMessage response,
             IStreamingCacheProvider cacheProvider,
             CancellationToken cancellationToken)
