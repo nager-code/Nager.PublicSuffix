@@ -215,6 +215,7 @@ The `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` write their messag
 | 6        | `ExpiredCacheUsed`       | Warning     | Failure on download from {Url}, the expired data of the cache is used   |
 | 7        | `ExpiredCacheReadFailed` | Warning     | Failure on reading the expired cache                                    |
 | 8        | `CacheWriteFailed`       | Warning     | The data cannot be stored in the cache                                  |
+| 9        | `RunningBuildUsed`       | Information | A build of the rules is running, its result is used                     |
 
 ## Parse a Domain
 

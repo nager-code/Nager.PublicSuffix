@@ -77,7 +77,7 @@ namespace Nager.PublicSuffix.RuleProviders
             CancellationToken cancellationToken = default)
         {
             //Every download loads new data, a call during a running download uses its result
-            return this._buildCoordinator.RunAsync(() => this.DownloadAsync(cancellationToken), loadsNewData: true, cancellationToken);
+            return this._buildCoordinator.RunAsync(() => this.DownloadAsync(cancellationToken), loadsNewData: true, this._logger, cancellationToken);
         }
 
         private async Task DownloadAsync(CancellationToken cancellationToken)

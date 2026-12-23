@@ -114,7 +114,7 @@ namespace Nager.PublicSuffix.RuleProviders
             CancellationToken cancellationToken = default)
         {
             //With ignoreCache the caller wants a new download, a running call without ignoreCache can use the cache
-            return this._buildCoordinator.RunAsync(() => this.LoadAsync(ignoreCache, cancellationToken), loadsNewData: ignoreCache, cancellationToken);
+            return this._buildCoordinator.RunAsync(() => this.LoadAsync(ignoreCache, cancellationToken), loadsNewData: ignoreCache, this._logger, cancellationToken);
         }
 
         private async Task LoadAsync(

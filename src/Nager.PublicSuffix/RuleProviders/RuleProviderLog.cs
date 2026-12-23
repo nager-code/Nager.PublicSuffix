@@ -33,5 +33,8 @@ namespace Nager.PublicSuffix.RuleProviders
 
         [LoggerMessage(EventId = 8, Level = LogLevel.Warning, Message = "The data cannot be stored in the cache")]
         public static partial void CacheWriteFailed(ILogger logger, Exception exception);
+
+        [LoggerMessage(EventId = 9, Level = LogLevel.Information, Message = "A build of the rules is running, its result is used")]
+        public static partial void RunningBuildUsed(ILogger logger);
     }
 }

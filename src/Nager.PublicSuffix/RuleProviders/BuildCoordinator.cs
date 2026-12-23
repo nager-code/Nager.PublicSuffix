@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Microsoft.Extensions.Logging;
+using System;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,10 +29,12 @@ namespace Nager.PublicSuffix.RuleProviders
         /// True if <paramref name="build"/> downloads the list in any case and does not use a cache.
         /// Such a call does not use the result of a running build that may use a cache, it runs its own build afterwards.
         /// </param>
+        /// <param name="logger">The logger of the rule provider</param>
         /// <param name="cancellationToken">The token of the caller, it ends the wait for a running build without canceling the running build</param>
         public async Task RunAsync(
             Func<Task> build,
             bool loadsNewData,
+            ILogger logger,
             CancellationToken cancellationToken)
         {
             while (true)
@@ -56,6 +59,10 @@ namespace Nager.PublicSuffix.RuleProviders
                 }
 
                 var usesResult = !loadsNewData || runningBuild!.LoadsNewData;
+                if (usesResult)
+                {
+                    RuleProviderLog.RunningBuildUsed(logger);
+                }
 
                 var failure = await WaitAsync(runningBuild!.Completion, cancellationToken).ConfigureAwait(false);
 

@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
@@ -249,6 +250,29 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
             Assert.AreEqual(1, httpMessageHandler.RequestCount);
             AssertRulesAreLoaded(ruleProvider);
+        }
+
+        [TestMethod]
+        public async Task BuildAsync_SecondCallWhileDownloading_LogsRunningBuildUsed()
+        {
+            var httpMessageHandler = new GatedHttpMessageHandler();
+            using var httpClient = new HttpClient(httpMessageHandler);
+            var logger = LoggerHelper.GetLogger<SimpleHttpRuleProvider>();
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient, logger: logger.Object);
+
+            var firstBuild = ruleProvider.BuildAsync();
+            await httpMessageHandler.FirstRequestReceived;
+            var secondBuild = ruleProvider.BuildAsync();
+
+            httpMessageHandler.Release();
+            await Task.WhenAll(firstBuild, secondBuild);
+
+            logger.Verify(x => x.Log(
+                Microsoft.Extensions.Logging.LogLevel.Information,
+                It.Is<Microsoft.Extensions.Logging.EventId>(id => id.Id == 9 && id.Name == "RunningBuildUsed"),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once());
         }
 
         /// <summary>
