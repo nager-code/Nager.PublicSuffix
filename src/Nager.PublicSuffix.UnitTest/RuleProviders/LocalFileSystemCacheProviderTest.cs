@@ -385,21 +385,130 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         }
 
         /// <summary>
-        /// The temp directory is shared with other users on some systems, everyone who can write the cache file controls the rules
+        /// The temp directory is shared with other users on some systems, everyone who can write the cache file controls the rules.
+        /// The cache is stored in the directory of the operating system for caches of the user.
         /// </summary>
         [TestMethod]
-        public void CacheFilePath_Default_IsInDirectoryOfUser()
+        public void CacheFilePath_Default_IsInCacheDirectoryOfUser()
         {
-            var applicationDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-            if (string.IsNullOrEmpty(applicationDataPath))
+            var homePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+            var xdgCacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+
+            string cacheHomePath;
+            if (OperatingSystem.IsWindows())
             {
-                Assert.Inconclusive("The user has no directory for application data");
+                cacheHomePath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                cacheHomePath = Path.Combine(homePath, "Library", "Caches");
+            }
+            else
+            {
+                cacheHomePath = !string.IsNullOrEmpty(xdgCacheHome) && Path.IsPathRooted(xdgCacheHome) ? xdgCacheHome : Path.Combine(homePath, ".cache");
+            }
+
+            if (string.IsNullOrEmpty(homePath))
+            {
+                Assert.Inconclusive("The user has no home directory");
             }
 
             var cacheProvider = new LocalFileSystemCacheProvider();
 
-            Assert.AreEqual(Path.Combine(applicationDataPath, "Nager.PublicSuffix", CacheFileName), cacheProvider.CacheFilePath);
+            Assert.AreEqual(Path.Combine(cacheHomePath, "Nager.PublicSuffix", CacheFileName), cacheProvider.CacheFilePath);
             Assert.DoesNotStartWith(Path.GetTempPath(), cacheProvider.CacheFilePath);
+        }
+
+        //Windows uses the local application data, macOS ~/Library/Caches and every other system the XDG Base Directory Specification
+        [DataRow(true, false, "/appdata", "/home/user", "/xdg/cache", "/appdata")]
+        [DataRow(true, false, "", "/home/user", "/xdg/cache", null)]
+        [DataRow(false, true, "/appdata", "/Users/user", "/xdg/cache", "/Users/user/Library/Caches")]
+        [DataRow(false, true, "/appdata", "", "/xdg/cache", null)]
+        [DataRow(false, false, "/appdata", "/home/user", "/xdg/cache", "/xdg/cache")]
+        [DataRow(false, false, "/appdata", "/home/user", null, "/home/user/.cache")]
+        [DataRow(false, false, "/appdata", "/home/user", "", "/home/user/.cache")]
+        [DataRow(false, false, "/appdata", "/home/user", "relative/cache", "/home/user/.cache")]
+        [DataRow(false, false, "/appdata", "", "/xdg/cache", "/xdg/cache")]
+        [DataRow(false, false, "/appdata", "", "relative/cache", null)]
+        [DataRow(false, false, "/appdata", null, null, null)]
+        //A relative home directory would make the cache depend on the current directory
+        [DataRow(true, false, "appdata", "/home/user", "/xdg/cache", null)]
+        [DataRow(false, true, "/appdata", "relhome", "/xdg/cache", null)]
+        [DataRow(false, false, "/appdata", "relhome", null, null)]
+        [DataRow(false, false, "/appdata", "relhome", "relative/cache", null)]
+        [DataRow(false, false, "/appdata", "relhome", "/xdg/cache", "/xdg/cache")]
+        [TestMethod]
+        public void GetDefaultCacheDirectory_ReturnsCacheDirectoryOfOperatingSystem(
+            bool isWindows,
+            bool isMacOS,
+            string localApplicationDataPath,
+            string homePath,
+            string xdgCacheHome,
+            string expectedCacheHomePath)
+        {
+            var directoryPath = LocalFileSystemCacheProvider.GetDefaultCacheDirectory(isWindows, isMacOS, localApplicationDataPath, homePath, xdgCacheHome);
+
+            //The temp directory is never used, also not without a directory of the user
+            //The paths are compared with slashes, Path.Combine uses a backslash on Windows
+            var expectedDirectoryPath = expectedCacheHomePath is null ? null : $"{expectedCacheHomePath}/Nager.PublicSuffix";
+            Assert.AreEqual(expectedDirectoryPath, directoryPath?.Replace(Path.DirectorySeparatorChar, '/'));
+        }
+
+        /// <summary>
+        /// An account without home directory has no directory for the cache, the temp directory is not used instead
+        /// </summary>
+        [TestMethod]
+        public async Task NoDirectoryOfUser_CacheIsNotUsed()
+        {
+            var cacheProvider = new LocalFileSystemCacheProvider(CacheFileName, directoryPath: null, createDirectory: true, cacheTimeToLive: null);
+
+            Assert.AreEqual(string.Empty, cacheProvider.CacheFilePath);
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
+            Assert.IsNull(await cacheProvider.GetAsync());
+            Assert.IsNull(await cacheProvider.GetReaderAsync());
+
+            //Like a directory that is not writable, the CachedHttpRuleProvider logs a warning and loads the rules without the cache
+            var exception = await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync("com\nco.uk"));
+            Assert.Contains("cachePath", exception.Message);
+
+            using var source = new StringReader("com");
+            await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync(source));
+
+            Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
+        }
+
+        /// <summary>
+        /// A relative home directory (<c>HOME=relhome</c>) would make the cache depend on the current directory, the cache is not used
+        /// </summary>
+        [TestMethod]
+        public async Task CacheFilePath_RelativeHomeDirectory_CacheIsNotUsed()
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Inconclusive("The home directory can only be redirected on Linux");
+                return;
+            }
+
+            const string relativeHomePath = "relhome";
+
+            var homePath = Environment.GetEnvironmentVariable("HOME");
+            var xdgCacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+            Environment.SetEnvironmentVariable("HOME", relativeHomePath);
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", null);
+
+            try
+            {
+                var cacheProvider = new LocalFileSystemCacheProvider();
+
+                Assert.AreEqual(string.Empty, cacheProvider.CacheFilePath);
+                await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync("com\nco.uk"));
+                Assert.IsFalse(Directory.Exists(relativeHomePath));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("HOME", homePath);
+                Environment.SetEnvironmentVariable("XDG_CACHE_HOME", xdgCacheHome);
+            }
         }
 
         [TestMethod]
@@ -407,29 +516,29 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         {
             if (!OperatingSystem.IsLinux())
             {
-                Assert.Inconclusive("The directory for application data can only be redirected on Linux");
+                Assert.Inconclusive("The cache directory can only be redirected on Linux");
                 return;
             }
 
-            const string environmentVariableName = "XDG_DATA_HOME";
+            const string environmentVariableName = "XDG_CACHE_HOME";
 
-            var applicationDataPath = Path.Combine(this._cachePath, "data");
+            var cacheHomePath = Path.Combine(this._cachePath, "cache");
             var environmentVariableValue = Environment.GetEnvironmentVariable(environmentVariableName);
-            Environment.SetEnvironmentVariable(environmentVariableName, applicationDataPath);
+            Environment.SetEnvironmentVariable(environmentVariableName, cacheHomePath);
 
             try
             {
                 var cacheProvider = new LocalFileSystemCacheProvider();
-                var cacheDirectoryPath = Path.Combine(applicationDataPath, "Nager.PublicSuffix");
+                var cacheDirectoryPath = Path.Combine(cacheHomePath, "Nager.PublicSuffix");
 
                 Assert.AreEqual(Path.Combine(cacheDirectoryPath, CacheFileName), cacheProvider.CacheFilePath);
 
                 //The directory is created with the first cache file
-                Assert.IsFalse(Directory.Exists(applicationDataPath));
+                Assert.IsFalse(Directory.Exists(cacheHomePath));
                 Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
                 Assert.IsNull(await cacheProvider.GetAsync());
                 Assert.IsNull(await cacheProvider.GetReaderAsync());
-                Assert.IsFalse(Directory.Exists(applicationDataPath));
+                Assert.IsFalse(Directory.Exists(cacheHomePath));
 
                 await cacheProvider.SetAsync("com\nco.uk");
 
