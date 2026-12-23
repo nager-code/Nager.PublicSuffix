@@ -59,7 +59,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             string cacheFileName = "publicsuffixcache.dat",
             string? cachePath = null,
             TimeSpan? cacheTimeToLive = null)
-            : this(cacheFileName, cachePath ?? GetDefaultCacheDirectory(), createDirectory: cachePath == null, cacheTimeToLive)
+            : this(cacheFileName, cachePath ?? GetDefaultCacheDirectory(), createDirectory: cachePath is null, cacheTimeToLive)
         {
         }
 

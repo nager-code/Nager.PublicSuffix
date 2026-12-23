@@ -1,4 +1,4 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.RuleProviders.CacheProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
