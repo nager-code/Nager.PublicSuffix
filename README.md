@@ -13,6 +13,7 @@ With so many different endings for domain names, it's hard to know if they're va
 - Async support
 - Hot reload of rule data
 - Targets .NET Standard 2.0, .NET Standard 2.1 and .NET 10
+- Compatible with trimming and Native AOT (.NET 10)
 
 ## Use Cases
 

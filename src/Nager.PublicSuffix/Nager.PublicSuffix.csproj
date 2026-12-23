@@ -30,6 +30,11 @@
     <Version>3.8.0</Version>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- The trimming and AOT analyzers check every build for .NET, they do not support .NET Standard -->
+    <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">true</IsAotCompatible>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
     <!-- The paths in the pdb files do not depend on the directory of the build -->
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
