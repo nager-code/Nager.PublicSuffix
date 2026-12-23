@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -108,6 +109,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <remarks>
         /// The directory does not have to exist, it is created with the first cache file.
         /// The temp directory is never used, it is shared with other users on some systems.
+        /// Only an absolute path is used, a relative path (<c>HOME=relhome</c>) would make the cache depend on the current directory.
         /// </remarks>
         /// <param name="isWindows">The application runs on Windows</param>
         /// <param name="isMacOS">The application runs on macOS</param>
@@ -126,31 +128,40 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
 
             if (isWindows)
             {
-                cacheHomePath = localApplicationDataPath;
+                if (IsAbsolutePath(localApplicationDataPath))
+                {
+                    cacheHomePath = localApplicationDataPath;
+                }
             }
             else if (isMacOS)
             {
-                if (homePath is { Length: > 0 })
+                if (IsAbsolutePath(homePath))
                 {
                     cacheHomePath = Path.Combine(homePath, "Library", "Caches");
                 }
             }
-            else if (xdgCacheHome is { Length: > 0 } && Path.IsPathRooted(xdgCacheHome))
+            else if (IsAbsolutePath(xdgCacheHome))
             {
                 //XDG Base Directory Specification: a relative path is not valid and is ignored
                 cacheHomePath = xdgCacheHome;
             }
-            else if (homePath is { Length: > 0 })
+            else if (IsAbsolutePath(homePath))
             {
                 cacheHomePath = Path.Combine(homePath, ".cache");
             }
 
-            if (cacheHomePath is not { Length: > 0 })
+            if (cacheHomePath is null)
             {
                 return null;
             }
 
             return Path.Combine(cacheHomePath, DefaultDirectoryName);
+        }
+
+        private static bool IsAbsolutePath([NotNullWhen(true)] string? path)
+        {
+            //An empty or relative path is handled like a missing directory
+            return path is { Length: > 0 } && Path.IsPathRooted(path);
         }
 
         private void CreateDirectory()

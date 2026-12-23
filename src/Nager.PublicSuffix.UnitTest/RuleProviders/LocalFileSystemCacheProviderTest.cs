@@ -431,6 +431,12 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
         [DataRow(false, false, "/appdata", "", "/xdg/cache", "/xdg/cache")]
         [DataRow(false, false, "/appdata", "", "relative/cache", null)]
         [DataRow(false, false, "/appdata", null, null, null)]
+        //A relative home directory would make the cache depend on the current directory
+        [DataRow(true, false, "appdata", "/home/user", "/xdg/cache", null)]
+        [DataRow(false, true, "/appdata", "relhome", "/xdg/cache", null)]
+        [DataRow(false, false, "/appdata", "relhome", null, null)]
+        [DataRow(false, false, "/appdata", "relhome", "relative/cache", null)]
+        [DataRow(false, false, "/appdata", "relhome", "/xdg/cache", "/xdg/cache")]
         [TestMethod]
         public void GetDefaultCacheDirectory_ReturnsCacheDirectoryOfOperatingSystem(
             bool isWindows,
@@ -443,8 +449,9 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             var directoryPath = LocalFileSystemCacheProvider.GetDefaultCacheDirectory(isWindows, isMacOS, localApplicationDataPath, homePath, xdgCacheHome);
 
             //The temp directory is never used, also not without a directory of the user
-            var expectedDirectoryPath = expectedCacheHomePath == null ? null : Path.Combine(expectedCacheHomePath, "Nager.PublicSuffix");
-            Assert.AreEqual(expectedDirectoryPath, directoryPath);
+            //The paths are compared with slashes, Path.Combine uses a backslash on Windows
+            var expectedDirectoryPath = expectedCacheHomePath is null ? null : $"{expectedCacheHomePath}/Nager.PublicSuffix";
+            Assert.AreEqual(expectedDirectoryPath, directoryPath?.Replace(Path.DirectorySeparatorChar, '/'));
         }
 
         /// <summary>
@@ -468,6 +475,40 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync(source));
 
             Assert.IsFalse(await cacheProvider.IsCacheValidAsync());
+        }
+
+        /// <summary>
+        /// A relative home directory (<c>HOME=relhome</c>) would make the cache depend on the current directory, the cache is not used
+        /// </summary>
+        [TestMethod]
+        public async Task CacheFilePath_RelativeHomeDirectory_CacheIsNotUsed()
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Inconclusive("The home directory can only be redirected on Linux");
+                return;
+            }
+
+            const string relativeHomePath = "relhome";
+
+            var homePath = Environment.GetEnvironmentVariable("HOME");
+            var xdgCacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+            Environment.SetEnvironmentVariable("HOME", relativeHomePath);
+            Environment.SetEnvironmentVariable("XDG_CACHE_HOME", null);
+
+            try
+            {
+                var cacheProvider = new LocalFileSystemCacheProvider();
+
+                Assert.AreEqual(string.Empty, cacheProvider.CacheFilePath);
+                await Assert.ThrowsExactlyAsync<IOException>(() => cacheProvider.SetAsync("com\nco.uk"));
+                Assert.IsFalse(Directory.Exists(relativeHomePath));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("HOME", homePath);
+                Environment.SetEnvironmentVariable("XDG_CACHE_HOME", xdgCacheHome);
+            }
         }
 
         [TestMethod]
