@@ -1,6 +1,7 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
+using Nager.PublicSuffix.RuleParsers;
 using Nager.PublicSuffix.RuleProviders;
 using Nager.PublicSuffix.UnitTest.Helpers;
 using System;
@@ -92,6 +93,35 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
 
                 Assert.IsInstanceOfType<FormatException>(exception.InnerException);
                 Assert.IsNull(ruleProvider.GetDomainDataStructure());
+            }
+            finally
+            {
+                File.Delete(filePath);
+            }
+        }
+
+        //The message names the cause, a comment line that is too long is not an invalid rule
+        [TestMethod]
+        [DataRow("com\nfoo..bar\n", "Rule contains empty part")]
+        [DataRow("long comment", "Line is longer than 16384 characters")]
+        public async Task BuildAsync_InvalidData_MessageNamesCause(string content, string expectedCause)
+        {
+            if (content == "long comment")
+            {
+                content = $"com\n// {new string('a', TldRuleParser.MaximumLineLength)}\nuk\n";
+            }
+
+            var filePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}.dat");
+            File.WriteAllText(filePath, content);
+
+            try
+            {
+                var ruleProvider = new LocalFileRuleProvider(filePath);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+                Assert.IsInstanceOfType<FormatException>(exception.InnerException);
+                Assert.AreEqual($"The data is not a valid public suffix list. {expectedCause}", exception.Message);
             }
             finally
             {

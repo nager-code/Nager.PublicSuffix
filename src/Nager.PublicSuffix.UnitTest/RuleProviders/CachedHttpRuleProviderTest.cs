@@ -681,6 +681,33 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             }
         }
 
+        //A comment line that is too long is not reported as an invalid rule
+        [TestMethod]
+        public async Task BuildAsync_StreamingCacheCommentLongerThanMaximum_ReportsLongLine()
+        {
+            var cachePath = CreateCachePath();
+
+            try
+            {
+                var ruleData = $"com\n// {new string('a', TldRuleParser.MaximumLineLength)}\nuk\n";
+
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(ruleData));
+                var cacheProvider = new LocalFileSystemCacheProvider(cachePath: cachePath);
+
+                var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(ignoreCache: true));
+
+                Assert.IsInstanceOfType<FormatException>(exception.InnerException);
+                Assert.AreEqual($"The data from {DefaultDataUrl} is not a valid public suffix list. Line is longer than {TldRuleParser.MaximumLineLength} characters", exception.Message);
+                Assert.IsEmpty(Directory.GetFiles(cachePath));
+            }
+            finally
+            {
+                Directory.Delete(cachePath, recursive: true);
+            }
+        }
+
         /// <summary>
         /// A large response is not read up to its end and is not stored in the cache, the cache keeps its content
         /// </summary>

@@ -178,7 +178,7 @@ await ruleProvider.BuildAsync(ignoreCache: true); //always downloads the list
 
 ### Handle a Failure on Loading the Rules
 
-`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data), the cause is available via `InnerException`. Rules of a previous successful call are kept.
+`BuildAsync` throws a `RuleLoadException` if the rules cannot be loaded (source not available, no rule or an invalid rule in the data, data that exceeds a [limit](#limits)), the cause is available via `InnerException`. Rules of a previous successful call are kept.
 
 ```cs
 try

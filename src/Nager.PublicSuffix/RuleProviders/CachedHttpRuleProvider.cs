@@ -307,7 +307,8 @@ namespace Nager.PublicSuffix.RuleProviders
             }
             catch (FormatException exception)
             {
-                throw new RuleLoadException($"The data from {this._dataFileUrl} contains an invalid rule. {exception.Message}", exception);
+                //The message of the exception names the cause, an invalid rule or a line that is too long (also a comment line)
+                throw new RuleLoadException($"The data from {this._dataFileUrl} is not a valid public suffix list. {exception.Message}", exception);
             }
 
             base.SetDomainDataStructure(domainDataStructure);
