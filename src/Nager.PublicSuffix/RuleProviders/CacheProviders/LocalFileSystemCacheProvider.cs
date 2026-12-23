@@ -31,7 +31,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// The path of the cache file
         /// </summary>
         /// <remarks>
-        /// Empty if no directory is passed and the user has no directory for the cache (for example an account without home directory),
+        /// Empty if no directory is passed and the user has no directory for the cache (no home directory or a relative one),
         /// the cache is not used in this case.
         /// </remarks>
         public string CacheFilePath { get { return this._cacheFilePath; } }
@@ -42,8 +42,10 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
         /// <remarks>
         /// The cache file is trusted, everyone who can write it controls the rules of the domain parser.
         /// The default directory belongs therefore to the user and is not the temp directory, which is shared with other users on some systems.
-        /// If the user has no directory for the cache, the cache is not used: it is never valid and <see cref="SetAsync(TextReader, CancellationToken)"/>
-        /// throws an <see cref="IOException"/>. The <see cref="CachedHttpRuleProvider"/> logs a warning in this case and loads the rules without the cache.
+        /// If the user has no directory for the cache (no home directory or a relative one), the cache is not used: it is never valid and
+        /// <see cref="SetAsync(TextReader, CancellationToken)"/> throws an <see cref="IOException"/>. A default directory that cannot be created,
+        /// for example below the home directory <c>/</c> of a container, makes it throw an <see cref="IOException"/> or an <see cref="UnauthorizedAccessException"/>.
+        /// The <see cref="CachedHttpRuleProvider"/> logs a warning in these cases and loads the rules without the cache.
         /// </remarks>
         /// <param name="cacheFileName"></param>
         /// <param name="cachePath">

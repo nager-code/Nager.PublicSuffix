@@ -89,7 +89,7 @@ var domainParser = new DomainParser(ruleProvider);
 var domainInfo = domainParser.Parse("example.com");
 ```
 
-The default directory of the cache file is `Nager.PublicSuffix` in the cache directory of the user, it is created with the first download. On Linux and macOS only the user can access it.
+The default directory of the cache file is `Nager.PublicSuffix` in the cache directory of the user, it is created with the first download. On Linux and macOS only the user can access a directory that the library creates (`rwx------`).
 
 | Operating system | Default directory                                                     |
 | ---------------- | --------------------------------------------------------------------- |
@@ -99,7 +99,7 @@ The default directory of the cache file is `Nager.PublicSuffix` in the cache dir
 
 The cache file is trusted, everyone who can write it controls the rules of the `DomainParser`. A directory that you pass via `cachePath` must exist and should only be writable for the user of the application, do not use a directory that is shared with other users. If the directory is not writable, the rules are loaded anyway: a warning is logged and the list is downloaded with every call of `BuildAsync`.
 
-The temp directory is never used, it is shared with other users on some systems. An account without home directory (for example a system account of a service) has no default directory: the cache is not used, `CacheFilePath` is empty, and the rules are loaded like with a directory that is not writable. Pass a directory via `cachePath` for such an account.
+The temp directory is never used, it is shared with other users on some systems. Without a home directory or with a relative one there is no default directory, `CacheFilePath` is empty. On Linux this is rare: .NET takes the home directory of the account from `/etc/passwd` if `HOME` is not set, and a container often sets `HOME=/`. The default directory then often cannot be created (`/nonexistent/.cache` of a system account, `/.cache` in a container). In both cases the cache is not used, the `CachedHttpRuleProvider` logs a warning and downloads the list with every call of `BuildAsync`. Pass a writable directory via `cachePath` for a service or a container.
 
 A download is validated before it is stored in the cache. An error page of a proxy or an empty response never replaces the cached list.
 
