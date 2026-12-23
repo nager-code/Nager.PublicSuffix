@@ -77,7 +77,7 @@ namespace Nager.PublicSuffix.RuleParsers
             var lastTldRule = this._ruleParser.ParseLine(this._buffer.AsSpan(0, this._bufferedLength), ref this._activeDivision);
             this._bufferedLength = 0;
 
-            if (lastTldRule != null)
+            if (lastTldRule is not null)
             {
                 this._ruleHandler(lastTldRule);
                 this._ruleCount++;

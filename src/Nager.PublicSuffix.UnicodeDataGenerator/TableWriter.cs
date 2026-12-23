@@ -20,11 +20,11 @@ namespace Nager.PublicSuffix.UnicodeDataGenerator
         public static string CreateIdnaData(UnicodeFiles data, string version)
         {
             // Every different mapping is stored once
-            var mappings = new List<string> { string.Empty };
-            var mappingIndexes = new Dictionary<string, int>();
+            List<string> mappings = [string.Empty];
+            Dictionary<string, int> mappingIndexes = [];
 
-            var rangeStarts = new List<int>();
-            var rangeValues = new List<int>();
+            List<int> rangeStarts = [];
+            List<int> rangeValues = [];
 
             for (var codePoint = 0; codePoint < UnicodeFiles.CodePointCount; codePoint++)
             {
@@ -71,7 +71,7 @@ namespace Nager.PublicSuffix.UnicodeDataGenerator
             }
 
             // Offsets of the mappings in one string, the length of a mapping is the difference to the next offset
-            var mappingOffsets = new List<int>();
+            List<int> mappingOffsets = [];
             var mappingPool = new StringBuilder();
             foreach (var mapping in mappings)
             {
@@ -99,8 +99,8 @@ namespace Nager.PublicSuffix.UnicodeDataGenerator
 
         public static string CreateNormalizationData(UnicodeFiles data, string version)
         {
-            var rangeStarts = new List<int>();
-            var rangeValues = new List<int>();
+            List<int> rangeStarts = [];
+            List<int> rangeValues = [];
 
             for (var codePoint = 0; codePoint < UnicodeFiles.CodePointCount; codePoint++)
             {
@@ -123,8 +123,8 @@ namespace Nager.PublicSuffix.UnicodeDataGenerator
             }
 
             // The full canonical decomposition of every code point that has one, the Hangul syllables are decomposed by calculation
-            var decompositionCodePoints = new List<int>();
-            var decompositionOffsets = new List<int>();
+            List<int> decompositionCodePoints = [];
+            List<int> decompositionOffsets = [];
             var decompositionPool = new StringBuilder();
 
             foreach (var codePoint in data.CanonicalDecomposition.Keys.Order())

@@ -179,7 +179,7 @@ namespace Nager.PublicSuffix.Unicode
                 }
             }
 
-            if (builder != null)
+            if (builder is not null)
             {
                 mappedDomain = builder.ToString();
             }

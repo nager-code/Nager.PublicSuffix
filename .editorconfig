@@ -1,0 +1,126 @@
+# Code style of the repository
+# The rules with the severity warning are checked by the build (EnforceCodeStyleInBuild in src/Directory.Build.props),
+# the code has no violation of them. The rules with the severity suggestion are only shown in the editor.
+root = true
+
+[*]
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.cs]
+indent_size = 4
+
+[*.{csproj,props,targets,slnx,xml,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+
+#### Checked by the build ####
+
+# this. for every member of the instance
+dotnet_style_qualification_for_field = true
+dotnet_style_qualification_for_property = true
+dotnet_style_qualification_for_method = true
+dotnet_style_qualification_for_event = true
+dotnet_diagnostic.IDE0003.severity = warning
+dotnet_diagnostic.IDE0009.severity = warning
+
+# Braces for every block
+csharp_prefer_braces = true
+dotnet_diagnostic.IDE0011.severity = warning
+
+# Block-scoped namespaces
+csharp_style_namespace_declarations = block_scoped
+dotnet_diagnostic.IDE0160.severity = warning
+dotnet_diagnostic.IDE0161.severity = warning
+
+# using directives outside of the namespace, sorted alphabetically (System is not first)
+csharp_using_directive_placement = outside_namespace
+dotnet_sort_system_directives_first = false
+dotnet_diagnostic.IDE0065.severity = warning
+
+# Modifiers
+dotnet_style_require_accessibility_modifiers = for_non_interface_members
+dotnet_diagnostic.IDE0040.severity = warning
+dotnet_diagnostic.IDE0036.severity = warning
+dotnet_style_readonly_field = true
+dotnet_diagnostic.IDE0044.severity = warning
+
+# Unused private members, unread private members and unused parameters
+dotnet_diagnostic.IDE0051.severity = warning
+dotnet_diagnostic.IDE0052.severity = warning
+dotnet_code_quality_unused_parameters = all
+dotnet_diagnostic.IDE0060.severity = warning
+
+# Names of fields: constants and static readonly fields in PascalCase, private fields in _camelCase
+# The build uses the severity of IDE1006 for every naming rule, the severity of a single rule only applies in the editor
+dotnet_diagnostic.IDE1006.severity = warning
+
+dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = warning
+dotnet_naming_rule.constant_fields_should_be_pascal_case.symbols = constant_fields
+dotnet_naming_rule.constant_fields_should_be_pascal_case.style = pascal_case
+
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.severity = warning
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields_should_be_pascal_case.style = pascal_case
+
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.severity = warning
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_should_be_underscore_camel_case.style = underscore_camel_case
+
+dotnet_naming_symbols.constant_fields.applicable_kinds = field
+dotnet_naming_symbols.constant_fields.applicable_accessibilities = *
+dotnet_naming_symbols.constant_fields.required_modifiers = const
+
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.applicable_accessibilities = *
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+
+#### Shown in the editor ####
+
+# var for local variables, an explicit type is fine where it is clearer (out parameters, Span with stackalloc)
+csharp_style_var_for_built_in_types = true
+csharp_style_var_when_type_is_apparent = true
+csharp_style_var_elsewhere = true
+dotnet_diagnostic.IDE0007.severity = suggestion
+
+# Modern syntax: is null, pattern matching, switch expressions, collection expressions
+dotnet_style_prefer_is_null_check_over_reference_equality_method = true
+csharp_style_prefer_null_check_over_type_check = true
+csharp_style_prefer_pattern_matching = true
+csharp_style_prefer_not_pattern = true
+csharp_style_prefer_switch_expression = true
+dotnet_style_prefer_collection_expression = when_types_loosely_match
+dotnet_diagnostic.IDE0028.severity = suggestion
+dotnet_diagnostic.IDE0066.severity = suggestion
+dotnet_diagnostic.IDE0078.severity = suggestion
+dotnet_diagnostic.IDE0300.severity = suggestion
+dotnet_diagnostic.IDE0301.severity = suggestion
+dotnet_diagnostic.IDE0305.severity = suggestion
+
+# Formatting of Visual Studio
+dotnet_diagnostic.IDE0055.severity = suggestion
+
+# Classic constructors instead of primary constructors
+csharp_style_prefer_primary_constructors = false
+
+# The library targets .NET Standard 2.0, it has no Index and Range types (s[^1], s[1..])
+csharp_style_prefer_index_operator = false
+csharp_style_prefer_range_operator = false
+
+[src/Nager.PublicSuffix.UnitTest/**.cs]
+
+# Some unit tests name static readonly fields in _camelCase, the build does not check the names of the unit tests
+dotnet_diagnostic.IDE1006.severity = suggestion

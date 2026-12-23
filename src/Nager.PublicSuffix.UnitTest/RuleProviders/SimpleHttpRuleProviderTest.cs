@@ -30,6 +30,24 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             // ===END PRIVATE DOMAINS===
             """;
 
+        /// <summary>
+        /// The HttpClient of the caller is not disposed with the rule provider, a second call of Dispose has no effect
+        /// </summary>
+        [TestMethod]
+        public async Task Dispose_WithHttpClientOfCaller_KeepsHttpClientUsable()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(RuleData));
+
+            var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient);
+            await ruleProvider.BuildAsync();
+
+            ruleProvider.Dispose();
+            ruleProvider.Dispose();
+
+            using var response = await httpClient.GetAsync(DefaultDataUrl);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        }
+
         [TestMethod]
         public async Task BuildAsync_DownloadsRulesFromDefaultDataUrl()
         {

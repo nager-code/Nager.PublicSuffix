@@ -13,6 +13,7 @@ With so many different endings for domain names, it's hard to know if they're va
 - Async support
 - Hot reload of rule data
 - Targets .NET Standard 2.0, .NET Standard 2.1 and .NET 10
+- Compatible with trimming and Native AOT (.NET 10)
 
 ## Use Cases
 
@@ -109,6 +110,8 @@ await ruleProvider.BuildAsync();
 var domainParser = new DomainParser(ruleProvider);
 ```
 
+A file without a rule is not valid, like an empty download: an empty file, a file with only comments or a file whose rules are all removed by the `TldRuleDivisionFilter` fails with a `RuleLoadException`.
+
 ### Use Your Own Rules
 
 The rules of the `StaticRuleProvider` are available immediately, a call of `BuildAsync` is not required.
@@ -196,13 +199,30 @@ The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete 
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 ```
 
-The data is checked against the following limits, a response that is not a public suffix list (for example of a misconfigured mirror) cannot use all the memory or fill the cache. Data that exceeds a limit fails with a `RuleLoadException`, the cache keeps its content.
+### Limits
+
+The rule providers check the data against the following limits, a response that is not a public suffix list (for example of a misconfigured mirror) cannot use all the memory or fill the cache. Data that exceeds a limit fails with a `RuleLoadException`, the cache keeps its content.
 
 | Limit                                                                     | Value                                               |
 | ------------------------------------------------------------------------- | --------------------------------------------------- |
 | Size of a download (`SimpleHttpRuleProvider`, `CachedHttpRuleProvider`)   | 16 MiB, the list has about 350 KB                   |
 | Length of a line, a comment included                                      | 16,384 characters, the longest line has 155         |
 | Length of a rule                                                          | 253 characters (the maximum length of a domain)     |
+
+### Logging
+
+The `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` write their messages to the `ILogger` that is passed to the constructor (the dependency injection of ASP.NET Core passes it automatically). The messages have a fixed event id, the url of the list is passed as the value `Url`. A message is only formatted if its log level is enabled.
+
+| Event id | Name                     | Level       | Message                                                                 |
+| -------- | ------------------------ | ----------- | ----------------------------------------------------------------------- |
+| 1        | `UsingCache`             | Information | Use data from cache                                                     |
+| 2        | `CacheUnusable`          | Warning     | The data of the cache cannot be used                                    |
+| 3        | `CacheReadFailed`        | Warning     | Failure on reading the cache                                            |
+| 4        | `DownloadStarted`        | Information | Start downloading data from {Url}                                       |
+| 5        | `DownloadFailed`         | Error       | Failure on download from {Url}                                          |
+| 6        | `ExpiredCacheUsed`       | Warning     | Failure on download from {Url}, the expired data of the cache is used   |
+| 7        | `ExpiredCacheReadFailed` | Warning     | Failure on reading the expired cache                                    |
+| 8        | `CacheWriteFailed`       | Warning     | The data cannot be stored in the cache                                  |
 
 ## Parse a Domain
 
@@ -427,9 +447,11 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
 | A download larger than 16 MiB, a line longer than 16,384 characters or a rule longer than 253 characters | Loaded without a limit | `RuleLoadException`, `new TldRule(...)` throws a `FormatException` for such a rule |
+| Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |
+| File of the `LocalFileRuleProvider` without a rule | No rule is loaded, every domain is invalid without a message | `RuleLoadException`                                   |
 | Default directory of the `LocalFileSystemCacheProvider` | Temp directory                                   | `Nager.PublicSuffix` in the local application data of the user |
 
 Replace the check of the return value with a `try`/`catch`, see [Handle a Failure on Loading the Rules](#handle-a-failure-on-loading-the-rules).
@@ -453,7 +475,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 | A domain that IDNA does not allow, for example a label with a Hebrew and a Latin letter | `DomainInfo`  | `null`                                                |
 | `xn--zz.com` (invalid punycode)                        | `DomainInfo` or `ArgumentException`, depending on the domain normalizer | `null`                       |
 
-- `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
+- `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class has been removed, remove a `catch (ParseException)`.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
@@ -467,5 +489,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 - `IDomainParser.TryParse` is also part of the interface for .NET Standard 2.0. Own implementations of the interface need this method.
 - `LoadFromUrlAsync` of the `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` was removed.
 - The protected field `_domainDataStructure` of the `BaseRuleProvider` was removed. Own rule providers use `SetDomainDataStructure` or `CreateDomainDataStructure`.
+- The classes of the library are sealed: `DomainParser`, `DomainInfo`, `DomainNormalizer`, `TldRule`, `TldRuleParser`, `DomainDataStructure`, `RuleLoadException`, the rule providers and the `LocalFileSystemCacheProvider`. An own rule provider derives from `BaseRuleProvider` or implements `IRuleProvider`, the other extension points are the interfaces `IDomainParser`, `IDomainNormalizer`, `ICacheProvider` and `IStreamingCacheProvider`. The `SimpleHttpRuleProvider` no longer has the method `Dispose(bool)`.
+- Every method of `ICacheProvider` and `IStreamingCacheProvider` has a `CancellationToken`, the `CachedHttpRuleProvider` passes the token of `BuildAsync`. `bool IsCacheValid()` is replaced by `Task<bool> IsCacheValidAsync(CancellationToken cancellationToken = default)`, the other methods are `GetAsync(CancellationToken)`, `SetAsync(string, CancellationToken)` and `GetReaderAsync(CancellationToken)`. An own cache provider implements the new signatures; a canceled operation throws an `OperationCanceledException`, which the rule provider does not treat as an unusable cache.
 - `TldRule` rejects a rule with whitespace or other invalid characters with a `FormatException`, also an exception rule with only one label (`!com`) or with a wildcard (`!*.foo`). `Equals` compares the name and the type of the rule.
 - The `DomainParser` no longer changes the list of labels that an own `IDomainNormalizer` returns, the domain normalizer can return the same list for several calls.
