@@ -199,6 +199,21 @@ The `Timeout` of the `HttpClient` (default 100 seconds) applies to the complete 
 var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 ```
 
+### Logging
+
+The `SimpleHttpRuleProvider` and the `CachedHttpRuleProvider` write their messages to the `ILogger` that is passed to the constructor (the dependency injection of ASP.NET Core passes it automatically). The messages have a fixed event id, the url of the list is passed as the value `Url`. A message is only formatted if its log level is enabled.
+
+| Event id | Name                     | Level       | Message                                                                 |
+| -------- | ------------------------ | ----------- | ----------------------------------------------------------------------- |
+| 1        | `UsingCache`             | Information | Use data from cache                                                     |
+| 2        | `CacheUnusable`          | Warning     | The data of the cache cannot be used                                    |
+| 3        | `CacheReadFailed`        | Warning     | Failure on reading the cache                                            |
+| 4        | `DownloadStarted`        | Information | Start downloading data from {Url}                                       |
+| 5        | `DownloadFailed`         | Error       | Failure on download from {Url}                                          |
+| 6        | `ExpiredCacheUsed`       | Warning     | Failure on download from {Url}, the expired data of the cache is used   |
+| 7        | `ExpiredCacheReadFailed` | Warning     | Failure on reading the expired cache                                    |
+| 8        | `CacheWriteFailed`       | Warning     | The data cannot be stored in the cache                                  |
+
 ## Parse a Domain
 
 | Method          | Result                                                                                           |
@@ -421,6 +436,7 @@ Version 4 reports errors in a consistent way and follows the algorithm of the Pu
 | --------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Return type of `BuildAsync`             | `Task<bool>`                                                     | `Task`                                                      |
 | Failure in `BuildAsync`                 | `false` or an exception, depending on the rule provider          | Always a `RuleLoadException`                                |
+| Log messages of the http rule providers | Text that starts with `BuildAsync - `, event id 0                | Event id and name, the url as the value `Url`, see [Logging](#logging) |
 | `Parse` before the rules are loaded     | `NullReferenceException`                                         | `InvalidOperationException`                                 |
 | Invalid value for `TldRuleDivisionFilter` in the configuration | The value was ignored                     | `InvalidOperationException` in the constructor              |
 | Invalid constructor argument (`null`, empty file path) | An error at a later point in time                 | `ArgumentNullException` or `ArgumentException`              |

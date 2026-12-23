@@ -109,7 +109,7 @@ namespace Nager.PublicSuffix.RuleProviders
 
             if (ignoreCache == false && await this._cacheProvider.IsCacheValidAsync(cancellationToken).ConfigureAwait(false))
             {
-                this._logger.LogInformation($"{nameof(BuildAsync)} - Use data from cache");
+                RuleProviderLog.UsingCache(this._logger);
 
                 if (await this.TryBuildFromCacheAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -117,10 +117,10 @@ namespace Nager.PublicSuffix.RuleProviders
                 }
 
                 cacheIsUnusable = true;
-                this._logger.LogWarning($"{nameof(BuildAsync)} - The data of the cache cannot be used");
+                RuleProviderLog.CacheUnusable(this._logger);
             }
 
-            this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+            RuleProviderLog.DownloadStarted(this._logger, this._dataFileUrl);
 
             try
             {
@@ -136,12 +136,12 @@ namespace Nager.PublicSuffix.RuleProviders
                 var useExpiredCache = ignoreCache == false && cacheIsUnusable == false && base.GetDomainDataStructure() == null;
                 if (useExpiredCache && await this.TryBuildFromExpiredCacheAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on download, the expired data of the cache is used");
+                    RuleProviderLog.ExpiredCacheUsed(this._logger, this._dataFileUrl, exception);
 
                     return;
                 }
 
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
 
                 if (exception is RuleLoadException)
                 {
@@ -169,7 +169,7 @@ namespace Nager.PublicSuffix.RuleProviders
             catch (Exception exception)
             {
                 //A failure of the cache provider must not hide the failure of the download
-                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the expired cache");
+                RuleProviderLog.ExpiredCacheReadFailed(this._logger, exception);
 
                 return false;
             }
@@ -208,7 +208,7 @@ namespace Nager.PublicSuffix.RuleProviders
             //An OperationCanceledException is not caught, a canceled read of the cache must not start a download
             catch (Exception exception) when (exception is RuleLoadException || exception is IOException || exception is UnauthorizedAccessException)
             {
-                this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - Failure on reading the cache");
+                RuleProviderLog.CacheReadFailed(this._logger, exception);
 
                 return false;
             }
@@ -259,7 +259,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
                 {
                     //The rules are loaded, a failure of the cache must not make them unusable
-                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
+                    RuleProviderLog.CacheWriteFailed(this._logger, exception);
                 }
             }
             catch (Exception exception) when (downloadTimeout.HasElapsed)
@@ -297,7 +297,7 @@ namespace Nager.PublicSuffix.RuleProviders
                 catch (Exception exception) when (!validatingReader.HasFailed && (exception is IOException || exception is UnauthorizedAccessException))
                 {
                     //The download is intact, a failure of the cache must not make the rules unusable
-                    this._logger.LogWarning(exception, $"{nameof(BuildAsync)} - The data cannot be stored in the cache");
+                    RuleProviderLog.CacheWriteFailed(this._logger, exception);
                 }
 
                 //A cache provider does not have to read the data up to the end

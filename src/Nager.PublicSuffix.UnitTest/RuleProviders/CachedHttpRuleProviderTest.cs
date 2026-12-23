@@ -922,6 +922,40 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             VerifyLog(logger, Microsoft.Extensions.Logging.LogLevel.Error, "Failure on download", Times.Once());
         }
 
+        /// <summary>
+        /// The log messages have an event id and pass the url as a value, an application can filter them without parsing the text
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFails_LogsEventsWithUrl()
+        {
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithStatusCode(HttpStatusCode.ServiceUnavailable));
+            var cacheProvider = new InMemoryStreamingCacheProvider(ReadMode.ReadToEnd);
+            var logger = LoggerHelper.GetLogger<CachedHttpRuleProvider>();
+
+            var ruleProvider = new CachedHttpRuleProvider(cacheProvider, httpClient, logger: logger.Object);
+
+            await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync(cancellationToken: this.TestContext.CancellationToken));
+
+            VerifyLogEvent(logger, Microsoft.Extensions.Logging.LogLevel.Information, 4, "DownloadStarted", DefaultDataUrl);
+            VerifyLogEvent(logger, Microsoft.Extensions.Logging.LogLevel.Error, 5, "DownloadFailed", DefaultDataUrl);
+        }
+
+        private static void VerifyLogEvent<T>(Mock<Microsoft.Extensions.Logging.ILogger<T>> logger, Microsoft.Extensions.Logging.LogLevel logLevel, int eventId, string eventName, string url)
+        {
+            logger.Verify(x => x.Log(
+                logLevel,
+                It.Is<Microsoft.Extensions.Logging.EventId>(id => id.Id == eventId && id.Name == eventName),
+                It.Is<It.IsAnyType>((state, _) => HasValue(state, "Url", url)),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once());
+        }
+
+        private static bool HasValue(object state, string key, string value)
+        {
+            return state is System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, object>> values &&
+                values.Any(item => item.Key == key && Equals(item.Value, value));
+        }
+
         [TestMethod]
         [DataRow(null)]
         [DataRow("")]
