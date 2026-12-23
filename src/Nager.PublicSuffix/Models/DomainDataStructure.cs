@@ -58,7 +58,7 @@ namespace Nager.PublicSuffix.Models
         {
             get
             {
-                if (this._nested == null)
+                if (this._nested is null)
                 {
                     return [];
                 }
@@ -74,7 +74,7 @@ namespace Nager.PublicSuffix.Models
             string domain,
             [NotNullWhen(true)] out DomainDataStructure? nested)
         {
-            if (this._nested == null)
+            if (this._nested is null)
             {
                 nested = null;
                 return false;

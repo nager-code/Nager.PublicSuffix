@@ -62,7 +62,7 @@ namespace Nager.PublicSuffix.Extensions
         {
             foreach (var dataStructure in structure.NestedValues)
             {
-                if (dataStructure.TldRule != null)
+                if (dataStructure.TldRule is not null)
                 {
                     yield return dataStructure.TldRule;
                 }

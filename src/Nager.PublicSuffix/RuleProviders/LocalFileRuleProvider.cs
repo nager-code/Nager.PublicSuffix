@@ -29,10 +29,7 @@ namespace Nager.PublicSuffix.RuleProviders
             TldRuleDivisionFilter tldRuleDivisionFilter = TldRuleDivisionFilter.All,
             IConfiguration? configuration = null)
         {
-            if (filePath == null)
-            {
-                throw new ArgumentNullException(nameof(filePath));
-            }
+            ArgumentNullException.ThrowIfNull(filePath);
 
             if (string.IsNullOrWhiteSpace(filePath))
             {

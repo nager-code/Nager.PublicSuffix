@@ -169,7 +169,7 @@ namespace Nager.PublicSuffix.Models
         /// <inheritdoc />
         public bool Equals(TldRule? other)
         {
-            if (other == null)
+            if (other is null)
             {
                 return false;
             }
