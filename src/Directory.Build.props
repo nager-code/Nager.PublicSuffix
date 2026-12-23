@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- Settings for every project of the solution, a project file can override them -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+
+    <!-- The build reports the code style rules of the .editorconfig with the severity warning -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+</Project>
