@@ -298,12 +298,12 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
             }
 
             //A missing temporary file or directory does not appear by waiting
-            if (exception is FileNotFoundException || exception is DirectoryNotFoundException)
+            if (exception is FileNotFoundException or DirectoryNotFoundException)
             {
                 return false;
             }
 
-            return exception is UnauthorizedAccessException || exception is IOException;
+            return exception is UnauthorizedAccessException or IOException;
         }
 
 #if !NET
@@ -388,7 +388,7 @@ namespace Nager.PublicSuffix.RuleProviders.CacheProviders
                 //The attributes are those of the link itself and not of its target
                 return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
             }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 return false;
             }
