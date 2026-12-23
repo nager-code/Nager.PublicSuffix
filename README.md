@@ -464,7 +464,7 @@ The cache file of version 3 in the temp directory (`publicsuffixcache.dat`) is n
 | A domain that IDNA does not allow, for example a label with a Hebrew and a Latin letter | `DomainInfo`  | `null`                                                |
 | `xn--zz.com` (invalid punycode)                        | `DomainInfo` or `ArgumentException`, depending on the domain normalizer | `null`                       |
 
-- `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class is marked as obsolete.
+- `Parse` no longer throws a `ParseException`, check the result for `null`. The exception class has been removed, remove a `catch (ParseException)`.
 - Use `TryParse` or `IsValidDomain` if a top level domain that is not part of the list must be rejected.
 - A domain is no longer validated with the `Uri` class of .NET. The host name rules of this class reject some names that are valid in the DNS, see [Domain Normalizer](#domain-normalizer). The class also rejected a label with more than 63 characters in some positions. The length of a label is not checked, only the length of the domain is limited (253 characters).
 - `Parse(string)` uses the host of an input that starts with `http://` or `https://`. In version 3 this depended on the domain normalizer, the `IdnMappingDomainNormalizer` returned `null` or the input unchanged.
