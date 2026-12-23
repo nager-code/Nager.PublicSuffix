@@ -10,7 +10,7 @@ namespace Nager.PublicSuffix
     /// <summary>
     /// Domain Parser
     /// </summary>
-    public class DomainParser : IDomainParser
+    public sealed class DomainParser : IDomainParser
     {
         private readonly IRuleProvider _ruleProvider;
         private readonly IDomainNormalizer _domainNormalizer;

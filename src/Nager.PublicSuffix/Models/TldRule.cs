@@ -6,7 +6,7 @@ namespace Nager.PublicSuffix.Models
     /// <summary>
     /// TldRule
     /// </summary>
-    public class TldRule : IEquatable<TldRule>
+    public sealed class TldRule : IEquatable<TldRule>
     {
         /// <summary>
         /// Name
@@ -181,22 +181,8 @@ namespace Nager.PublicSuffix.Models
         /// <inheritdoc />
         public override bool Equals(object? obj)
         {
-            if (obj is null)
-            {
-                return false;
-            }
-
-            if (ReferenceEquals(this, obj))
-            {
-                return true;
-            }
-
-            if (obj.GetType() != this.GetType())
-            {
-                return false;
-            }
-
-            return this.Equals((TldRule)obj);
+            //The class is sealed, a derived type with other values cannot exist
+            return obj is TldRule tldRule && this.Equals(tldRule);
         }
 
         /// <inheritdoc />

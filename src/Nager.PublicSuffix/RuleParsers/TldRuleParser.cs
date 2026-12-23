@@ -11,7 +11,7 @@ namespace Nager.PublicSuffix.RuleParsers
     /// <summary>
     /// TldRuleParser
     /// </summary>
-    public class TldRuleParser
+    public sealed class TldRuleParser
     {
         private const int BufferSize = 4096;
 

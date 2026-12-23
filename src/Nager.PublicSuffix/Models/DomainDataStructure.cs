@@ -7,7 +7,7 @@ namespace Nager.PublicSuffix.Models
     /// <summary>
     /// Represents a tree of Top Level Domains (TLD)
     /// </summary>
-    public class DomainDataStructure
+    public sealed class DomainDataStructure
     {
         //Most nodes of the tree are leaves, the dictionary is therefore only created when it is needed
         private Dictionary<string, DomainDataStructure>? _nested;
