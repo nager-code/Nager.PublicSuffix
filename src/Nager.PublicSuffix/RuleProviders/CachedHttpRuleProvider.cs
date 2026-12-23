@@ -25,6 +25,7 @@ namespace Nager.PublicSuffix.RuleProviders
         private readonly ICacheProvider _cacheProvider;
         private readonly HttpClient _httpClient;
         private readonly TldRuleDivisionFilter _tldRuleDivisionFilter;
+        private readonly BuildCoordinator _buildCoordinator = new();
 
         /// <summary>
         /// Returns the cache provider
@@ -100,10 +101,25 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <paramref name="cancellationToken"/> is passed to every method of the cache provider,
         /// a cancellation while the cache is read ends with an <see cref="OperationCanceledException"/> and does not start a download.
         /// </para>
+        /// <para>
+        /// A call while another call loads the rules does not start a second download or read the cache a second time.
+        /// It waits for the running call and gets its result: the new rules or the exception of the running call.
+        /// A call with <paramref name="ignoreCache"/> <c>true</c> only uses the result of a running call that also ignores the cache,
+        /// after a running call that may use the cache it downloads the list itself.
+        /// A cancellation of the running call is not a result, the waiting call loads the rules itself in this case.
+        /// </para>
         /// </remarks>
-        public override async Task BuildAsync(
+        public override Task BuildAsync(
             bool ignoreCache = false,
             CancellationToken cancellationToken = default)
+        {
+            //With ignoreCache the caller wants a new download, a running call without ignoreCache can use the cache
+            return this._buildCoordinator.RunAsync(() => this.LoadAsync(ignoreCache, cancellationToken), loadsNewData: ignoreCache, this._logger, cancellationToken);
+        }
+
+        private async Task LoadAsync(
+            bool ignoreCache,
+            CancellationToken cancellationToken)
         {
             var cacheIsUnusable = false;
 
