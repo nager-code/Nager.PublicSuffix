@@ -33,12 +33,9 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <exception cref="ArgumentException">The root has not the rule <c>*</c>, without this rule no domain can be parsed.</exception>
         protected void SetDomainDataStructure(DomainDataStructure domainDataStructure)
         {
-            if (domainDataStructure == null)
-            {
-                throw new ArgumentNullException(nameof(domainDataStructure));
-            }
+            ArgumentNullException.ThrowIfNull(domainDataStructure);
 
-            if (domainDataStructure.TldRule == null || domainDataStructure.TldRule.Name != "*")
+            if (domainDataStructure.TldRule is null || domainDataStructure.TldRule.Name != "*")
             {
                 throw new ArgumentException("The root of the DomainDataStructure requires the rule *, create it with new DomainDataStructure(\"*\", new TldRule(\"*\"))", nameof(domainDataStructure));
             }
@@ -53,10 +50,7 @@ namespace Nager.PublicSuffix.RuleProviders
         /// <exception cref="ArgumentNullException"><paramref name="rules"/> is null.</exception>
         protected void CreateDomainDataStructure(IEnumerable<TldRule> rules)
         {
-            if (rules == null)
-            {
-                throw new ArgumentNullException(nameof(rules));
-            }
+            ArgumentNullException.ThrowIfNull(rules);
 
             var domainDataStructure = new DomainDataStructure("*", new TldRule("*"));
             domainDataStructure.AddRules(rules);

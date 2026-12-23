@@ -1,4 +1,4 @@
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
@@ -111,27 +111,100 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
         }
 
+        /// <summary>
+        /// A file without a rule is not valid like an empty download, otherwise every domain is invalid without a message
+        /// </summary>
         [TestMethod]
-        public async Task BuildAsync_FileWithoutRule_BuildsEmptyDomainDataStructure()
+        [DataRow("")]
+        [DataRow("\n\n   \n")]
+        [DataRow("// a file without a rule\n")]
+        [DataRow("// ===BEGIN ICANN DOMAINS===\n// ===END ICANN DOMAINS===\n")]
+        public async Task BuildAsync_FileWithoutRule_ThrowsRuleLoadException(string content)
         {
-            var filePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}.dat");
-            File.WriteAllText(filePath, "// a file without a rule\n");
+            var filePath = CreateRuleFile(content);
 
             try
             {
                 var ruleProvider = new LocalFileRuleProvider(filePath);
 
-                await ruleProvider.BuildAsync();
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
 
-                var domainDataStructure = ruleProvider.GetDomainDataStructure();
-
-                Assert.IsNotNull(domainDataStructure);
-                Assert.IsEmpty(domainDataStructure.Nested);
+                Assert.Contains(filePath, exception.Message);
+                Assert.Contains("does not contain a rule", exception.Message);
+                Assert.IsNull(ruleProvider.GetDomainDataStructure());
             }
             finally
             {
                 File.Delete(filePath);
             }
+        }
+
+        /// <summary>
+        /// The http rule providers report data without a rule of the division in the same way
+        /// </summary>
+        [TestMethod]
+        [DataRow(TldRuleDivisionFilter.ICANNOnly, "// ===BEGIN PRIVATE DOMAINS===\nblogspot.com\n// ===END PRIVATE DOMAINS===\n")]
+        [DataRow(TldRuleDivisionFilter.PrivateOnly, "// ===BEGIN ICANN DOMAINS===\ncom\nco.uk\n// ===END ICANN DOMAINS===\n")]
+        public async Task BuildAsync_DivisionFilterRemovesAllRules_ThrowsRuleLoadException(
+            TldRuleDivisionFilter tldRuleDivisionFilter,
+            string content)
+        {
+            var filePath = CreateRuleFile(content);
+
+            try
+            {
+                var ruleProvider = new LocalFileRuleProvider(filePath, tldRuleDivisionFilter);
+
+                var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+                Assert.Contains("does not contain a rule", exception.Message);
+                Assert.IsNull(ruleProvider.GetDomainDataStructure());
+
+                using var httpClient = new HttpClient(StubHttpMessageHandler.WithContent(content));
+                using var httpRuleProvider = new SimpleHttpRuleProvider(httpClient: httpClient, tldRuleDivisionFilter: tldRuleDivisionFilter);
+
+                await Assert.ThrowsExactlyAsync<RuleLoadException>(() => httpRuleProvider.BuildAsync());
+            }
+            finally
+            {
+                File.Delete(filePath);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("")]
+        [DataRow("// a file without a rule\n")]
+        [DataRow("com\nfoo..bar\n")]
+        public async Task BuildAsync_UnusableFileAfterSuccessfulBuild_KeepsExistingRules(string content)
+        {
+            var filePath = CreateRuleFile("com\nco.uk\n");
+
+            try
+            {
+                var ruleProvider = new LocalFileRuleProvider(filePath);
+                await ruleProvider.BuildAsync();
+                var domainDataStructure = ruleProvider.GetDomainDataStructure();
+
+                File.WriteAllText(filePath, content);
+
+                await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+                Assert.AreSame(domainDataStructure, ruleProvider.GetDomainDataStructure());
+
+                var domainParser = new DomainParser(ruleProvider);
+                Assert.IsTrue(domainParser.IsValidDomain("www.example.co.uk"));
+            }
+            finally
+            {
+                File.Delete(filePath);
+            }
+        }
+
+        private static string CreateRuleFile(string content)
+        {
+            var filePath = Path.Combine(Path.GetTempPath(), $"nager-publicsuffix-{Guid.NewGuid():N}.dat");
+            File.WriteAllText(filePath, content);
+
+            return filePath;
         }
 
         //no-ip.co.uk is a private rule, co.uk is an ICANN rule

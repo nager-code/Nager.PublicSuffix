@@ -14,7 +14,7 @@ namespace Nager.PublicSuffix.RuleProviders
     /// <summary>
     /// Simple Http RuleProvider
     /// </summary>
-    public class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
+    public sealed class SimpleHttpRuleProvider : BaseRuleProvider, IDisposable
     {
         private bool _disposed;
         private readonly string _dataFileUrl;
@@ -40,7 +40,7 @@ namespace Nager.PublicSuffix.RuleProviders
         {
             this._logger = logger ?? new NullLogger<SimpleHttpRuleProvider>();
 
-            this._disposeHttpClient = httpClient == null;
+            this._disposeHttpClient = httpClient is null;
             this._httpClient = httpClient ?? new HttpClient();
 
             this._dataFileUrl = base.GetDataUrl(configuration);
@@ -48,26 +48,17 @@ namespace Nager.PublicSuffix.RuleProviders
         }
 
         /// <inheritdoc/>
+        /// <remarks>Disposes the <see cref="HttpClient"/> only if the rule provider has created it</remarks>
         public void Dispose()
-        {
-            this.Dispose(true);
-            GC.SuppressFinalize(this);
-        }
-
-        /// <inheritdoc/>
-        protected virtual void Dispose(bool disposing)
         {
             if (this._disposed)
             {
                 return;
             }
 
-            if (disposing)
+            if (this._disposeHttpClient)
             {
-                if (this._disposeHttpClient)
-                {
-                    this._httpClient.Dispose();
-                }
+                this._httpClient.Dispose();
             }
 
             this._disposed = true;
@@ -88,7 +79,7 @@ namespace Nager.PublicSuffix.RuleProviders
 
         private async Task DownloadAsync(CancellationToken cancellationToken)
         {
-            this._logger.LogInformation($"{nameof(BuildAsync)} - Start downloading data from url");
+            RuleProviderLog.DownloadStarted(this._logger, this._dataFileUrl);
 
             //The timeout of the HttpClient ends with the headers of the response, the timeout is applied to the complete download
             using var downloadTimeout = new DownloadTimeout(this._httpClient, cancellationToken);
@@ -113,7 +104,7 @@ namespace Nager.PublicSuffix.RuleProviders
             catch (Exception exception) when (downloadTimeout.HasElapsed)
             {
                 var ruleLoadException = downloadTimeout.CreateException(this._dataFileUrl, exception);
-                this._logger.LogError(ruleLoadException, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, ruleLoadException);
 
                 throw ruleLoadException;
             }
@@ -129,13 +120,13 @@ namespace Nager.PublicSuffix.RuleProviders
             }
             catch (RuleLoadException exception)
             {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
 
                 throw;
             }
             catch (Exception exception)
             {
-                this._logger.LogError(exception, $"{nameof(BuildAsync)} - Failure on download");
+                RuleProviderLog.DownloadFailed(this._logger, this._dataFileUrl, exception);
 
                 throw new RuleLoadException($"Cannot load file from {this._dataFileUrl}. {exception.Message}", exception);
             }

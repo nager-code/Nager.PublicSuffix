@@ -5,7 +5,7 @@ namespace Nager.PublicSuffix.Exceptions
     /// <summary>
     /// Rule Load Exception
     /// </summary>
-    public class RuleLoadException : Exception
+    public sealed class RuleLoadException : Exception
     {
         /// <summary>
         /// Rule Load Exception
