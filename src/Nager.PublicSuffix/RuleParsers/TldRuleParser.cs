@@ -67,7 +67,7 @@ namespace Nager.PublicSuffix.RuleParsers
 
             foreach (var line in lines)
             {
-                var tldRule = this.ParseLine(line.AsSpan(), ref activeDivision);
+                var tldRule = this.ParseLine(line, ref activeDivision);
                 if (tldRule != null)
                 {
                     yield return tldRule;
@@ -184,22 +184,22 @@ namespace Nager.PublicSuffix.RuleParsers
             }
 
             //Ignore comments (and set Division)
-            if (line.StartsWith("//".AsSpan(), StringComparison.Ordinal))
+            if (line.StartsWith("//", StringComparison.Ordinal))
             {
                 //Detect Division
-                if (line.StartsWith("// ===BEGIN ICANN DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                if (line.StartsWith("// ===BEGIN ICANN DOMAINS===", StringComparison.OrdinalIgnoreCase))
                 {
                     activeDivision = TldRuleDivision.ICANN;
                 }
-                else if (line.StartsWith("// ===END ICANN DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                else if (line.StartsWith("// ===END ICANN DOMAINS===", StringComparison.OrdinalIgnoreCase))
                 {
                     activeDivision = TldRuleDivision.Unknown;
                 }
-                else if (line.StartsWith("// ===BEGIN PRIVATE DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                else if (line.StartsWith("// ===BEGIN PRIVATE DOMAINS===", StringComparison.OrdinalIgnoreCase))
                 {
                     activeDivision = TldRuleDivision.Private;
                 }
-                else if (line.StartsWith("// ===END PRIVATE DOMAINS===".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                else if (line.StartsWith("// ===END PRIVATE DOMAINS===", StringComparison.OrdinalIgnoreCase))
                 {
                     activeDivision = TldRuleDivision.Unknown;
                 }
