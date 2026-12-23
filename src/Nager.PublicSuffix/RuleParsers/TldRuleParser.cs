@@ -67,7 +67,7 @@ namespace Nager.PublicSuffix.RuleParsers
 
             foreach (var line in lines)
             {
-                var tldRule = this.ParseLine(line, ref activeDivision);
+                var tldRule = this.ParseLine(line.AsSpan(), ref activeDivision);
                 if (tldRule != null)
                 {
                     yield return tldRule;
