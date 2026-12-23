@@ -74,18 +74,15 @@ jobs:
         dotnet nuget push *.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{steps.login.outputs.NUGET_API_KEY}} --skip-duplicate
 
   test:
-    # The cache provider has code for each operating system (permissions of the cache directory, replacing the cache file),
-    # the tests also run on Windows and macOS. Packing and publishing are only part of the job on Linux.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ windows-latest, macos-15-intel ]
-
-    runs-on: ${{ matrix.os }}
+    # The cache provider has code for Windows (replacing the cache file, symbolic link at the path of the cache file), the tests also run on Windows.
+    # The code for Linux and macOS (permissions of the cache directory via mkdir of the libc) is tested by the job build on Linux.
+    # macOS is not part of the workflow, its runners are often not available. Packing and publishing are only part of the job on Linux.
+    name: test (windows)
+    runs-on: windows-latest
 
     defaults:
       run:
-        # The same shell on every operating system, a failing command of a step with several commands fails the step
+        # bash instead of PowerShell, a failing command of a step with several commands fails the step
         shell: bash
         working-directory: ./src
 
