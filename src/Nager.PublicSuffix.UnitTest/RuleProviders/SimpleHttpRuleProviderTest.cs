@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.Models;
 using Nager.PublicSuffix.RuleProviders;
@@ -115,6 +116,28 @@ namespace Nager.PublicSuffix.UnitTest.RuleProviders
             Assert.IsInstanceOfType<HttpRequestException>(exception.InnerException);
             Assert.Contains("No network", exception.Message);
             Assert.IsNull(ruleProvider.GetDomainDataStructure());
+        }
+
+        /// <summary>
+        /// The log entry of a failed download contains the exception of the download, not the <see cref="RuleLoadException"/> that reports it
+        /// </summary>
+        [TestMethod]
+        public async Task BuildAsync_DownloadFailsWithException_LogsExceptionOfDownload()
+        {
+            var downloadException = new HttpRequestException("No network");
+            using var httpClient = new HttpClient(StubHttpMessageHandler.WithException(downloadException));
+            var logger = LoggerHelper.GetLogger<SimpleHttpRuleProvider>();
+
+            using var ruleProvider = new SimpleHttpRuleProvider(httpClient: httpClient, logger: logger.Object);
+            var exception = await Assert.ThrowsExactlyAsync<RuleLoadException>(() => ruleProvider.BuildAsync());
+
+            Assert.AreSame(downloadException, exception.InnerException);
+            logger.Verify(x => x.Log(
+                Microsoft.Extensions.Logging.LogLevel.Error,
+                It.Is<Microsoft.Extensions.Logging.EventId>(id => id.Id == 5),
+                It.IsAny<It.IsAnyType>(),
+                downloadException,
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once());
         }
 
         [TestMethod]
