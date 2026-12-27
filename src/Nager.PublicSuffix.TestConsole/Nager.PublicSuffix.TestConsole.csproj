@@ -16,4 +16,11 @@
     <ProjectReference Include="..\Nager.PublicSuffix\Nager.PublicSuffix.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The LocalFileRuleProvider uses the same snapshot of the public suffix list as the unit tests -->
+    <None Include="..\Nager.PublicSuffix.UnitTest\public_suffix_list.dat" Link="public_suffix_list.dat">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

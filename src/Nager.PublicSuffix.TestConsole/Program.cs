@@ -3,91 +3,136 @@ using Microsoft.Extensions.Logging;
 using Nager.PublicSuffix;
 using Nager.PublicSuffix.Exceptions;
 using Nager.PublicSuffix.RuleProviders;
+using Nager.PublicSuffix.RuleProviders.CacheProviders;
+using Nager.PublicSuffix.TestConsole;
+using System.Diagnostics;
+using System.Text;
 
-Console.WriteLine("Run - DemoCachedHttpRuleProviderAsync");
-await DemoCachedHttpRuleProviderAsync();
-Console.WriteLine("Run - DemoSimpleHttpRuleProviderAsync");
-await DemoSimpleHttpRuleProviderAsync();
-Console.WriteLine("Run - DemoLocalFileRuleProviderAsync");
-await DemoLocalFileRuleProviderAsync();
+// Required on Windows for the domain with an umlaut
+Console.OutputEncoding = Encoding.UTF8;
 
-async Task DemoCachedHttpRuleProviderAsync()
+string[] knownDomains =
+[
+    "google.com",
+    "mail.google.com",
+    "www.microsoft.com",
+    "www.volkswagen.de",
+    "en.wikipedia.org",
+    "www.amazon.co.uk",
+    "www.yahoo.co.jp",
+    "www.münchen.de",
+    "dotnet.github.io",
+];
+
+(string Input, string Description)[] validationExamples =
+[
+    ("www.google.com", "Domain with subdomain"),
+    ("google.com", "Domain without subdomain"),
+    ("google.com.", "Trailing dot is allowed"),
+    ("com", "Only a top level domain"),
+    ("co.uk", "Only a public suffix"),
+    ("localhost", "Single label, not part of the list"),
+    ("google.unlisted", "Top level domain is not part of the list"),
+    ("www..google.com", "Empty label"),
+    ("192.168.0.1", "IP address"),
+    ("test@google.com", "Email address"),
+    ("https://www.google.com", "Url, only Parse accepts it"),
+];
+
+IConfiguration configuration = new ConfigurationBuilder()
+    .AddInMemoryCollection(
+    [
+        new("Nager:PublicSuffix:DataUrl", "https://publicsuffix.org/list/public_suffix_list.dat"),
+        //new("Nager:PublicSuffix:TldRuleDivisionFilter", "ICANNOnly"),
+    ])
+    .Build();
+
+using var loggerFactory = LoggerFactory.Create(builder =>
 {
-    using var loggerFactory = LoggerFactory.Create(builder =>
-    {
-        builder.AddConsole();
-    });
+    builder.SetMinimumLevel(LogLevel.Warning);
+    builder.AddConsole();
+});
 
-    var ruleProviderLogger = loggerFactory.CreateLogger<CachedHttpRuleProvider>();
+using var httpClient = new HttpClient();
+using var simpleHttpRuleProvider = new SimpleHttpRuleProvider();
 
-    IConfiguration configuration = new ConfigurationBuilder()
-        .AddInMemoryCollection(
-        [
-            new("Nager:PublicSuffix:DataUrl", "https://publicsuffix.org/list/public_suffix_list.dat"),
-            //new("Nager:PublicSuffix:TldRuleDivisionFilter", "ICANNOnly"),
-        ])
-        .Build();
+IRuleProvider[] ruleProviders =
+[
+    new CachedHttpRuleProvider(loggerFactory.CreateLogger<CachedHttpRuleProvider>(), configuration, new LocalFileSystemCacheProvider(), httpClient),
+    simpleHttpRuleProvider,
+    new LocalFileRuleProvider(Path.Combine(AppContext.BaseDirectory, "public_suffix_list.dat")),
+];
 
-    using var httpClient = new HttpClient();
-    var cacheProvider = new Nager.PublicSuffix.RuleProviders.CacheProviders.LocalFileSystemCacheProvider();
-
-    var ruleProvider = new CachedHttpRuleProvider(ruleProviderLogger, configuration, cacheProvider, httpClient);
-
-    await CheckAsync(ruleProvider);
+var loadedRuleProvider = await LoadRulesAsync();
+if (loadedRuleProvider is null)
+{
+    return;
 }
 
-async Task DemoSimpleHttpRuleProviderAsync()
-{
-    using var ruleProvider = new SimpleHttpRuleProvider();
+var domainParser = new DomainParser(loadedRuleProvider);
 
-    await CheckAsync(ruleProvider);
+ShowKnownDomains();
+ShowValidation();
+
+async Task<IRuleProvider?> LoadRulesAsync()
+{
+    IRuleProvider? firstLoadedRuleProvider = null;
+    var table = new ConsoleTable("Rule provider", "Loaded", "Duration", "Error");
+
+    foreach (var ruleProvider in ruleProviders)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        string? error = null;
+
+        try
+        {
+            await ruleProvider.BuildAsync(ignoreCache: true);
+            firstLoadedRuleProvider ??= ruleProvider;
+        }
+        catch (RuleLoadException exception)
+        {
+            error = exception.Message;
+        }
+
+        table.AddRow(ruleProvider.GetType().Name, error is null, $"{stopwatch.ElapsedMilliseconds} ms", error);
+    }
+
+    // The console logger writes in the background, Dispose waits for its messages so they are not in the middle of a table
+    loggerFactory.Dispose();
+
+    table.Write("Load the rules");
+
+    return firstLoadedRuleProvider;
 }
 
-async Task DemoLocalFileRuleProviderAsync()
+void ShowKnownDomains()
 {
-    var ruleProvider = new LocalFileRuleProvider("public_suffix_list.dat");
+    var table = new ConsoleTable("Input", "Subdomain", "Domain", "TLD", "Registrable domain", "Part of the list");
 
-    await CheckAsync(ruleProvider);
+    foreach (var knownDomain in knownDomains)
+    {
+        var domainInfo = domainParser.Parse(knownDomain);
+
+        table.AddRow(
+            knownDomain,
+            domainInfo?.Subdomain,
+            domainInfo?.Domain,
+            domainInfo?.TopLevelDomain,
+            domainInfo?.RegistrableDomain,
+            domainInfo?.TopLevelDomainRule.Division);
+    }
+
+    table.Write($"Parse known domains (rules of {loadedRuleProvider.GetType().Name})");
 }
 
-async Task CheckAsync(IRuleProvider ruleProvider)
+void ShowValidation()
 {
-    try
+    var table = new ConsoleTable("Input", "Valid", "Description");
+
+    foreach (var (input, description) in validationExamples)
     {
-        await ruleProvider.BuildAsync(ignoreCache: true);
-    }
-    catch (RuleLoadException exception)
-    {
-        Console.BackgroundColor = ConsoleColor.Red;
-        Console.ForegroundColor = ConsoleColor.White;
-        Console.WriteLine($"Build error: {exception.Message}");
-        Console.ResetColor();
-        return;
+        table.AddRow(input, domainParser.IsValidDomain(input), description);
     }
 
-    var domainParser = new DomainParser(ruleProvider);
-    var domainInfo = domainParser.Parse("www.google.com");
-
-    if (domainInfo != null)
-    {
-        Console.WriteLine("------------------------------------------------");
-        Console.WriteLine($"{"TLD:",20} {domainInfo.TopLevelDomain}");
-        Console.WriteLine($"{"FQDN:",20} {domainInfo.FullyQualifiedDomainName}");
-        Console.WriteLine($"{"RegistrableDomain:",20} {domainInfo.RegistrableDomain}");
-        Console.WriteLine($"{"Subdomain:",20} {domainInfo.Subdomain}");
-        Console.WriteLine("------------------------------------------------");
-    }
-
-    string[] validDomains = ["www.google.com", "amazon.com", "microsoft.de", "mail.google.com", "microsoft.de."];
-    string[] invalidDomains = ["www", "uk", "co.uk", ".", "test@test.com"];
-
-    foreach (var validDomain in validDomains)
-    {
-        Console.WriteLine($"{validDomain} -> {domainParser.IsValidDomain(validDomain)}");
-    }
-
-    foreach (var invalidDomain in invalidDomains)
-    {
-        Console.WriteLine($"{invalidDomain} -> {domainParser.IsValidDomain(invalidDomain)}");
-    }
+    table.Write("Check with IsValidDomain");
 }
